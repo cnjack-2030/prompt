@@ -1,0 +1,206 @@
+# 通用基础模板：忽略可重新生成的产物与本机状态，保留源码和共享配置。
+# 参考：https://github.com/github/gitignore
+# 语法：https://git-scm.com/docs/gitignore
+# 不通配忽略锁文件、数据库、证书、压缩包或二进制文件，以免隐藏项目资源。
+# 全项目只维护本文件：通用产物目录按目录名通配，项目特有产物按仓库根锚定写在文末。
+
+# ==================== 通用规则 ====================
+
+# 操作系统元数据（也可放入个人 core.excludesFile）
+# macOS
+.DS_Store
+._*
+.AppleDouble/
+.LSOverride
+__MACOSX/
+
+# Windows
+Thumbs.db*
+ehthumbs*.db
+[Dd]esktop.ini
+$RECYCLE.BIN/
+
+# 本地环境变量
+# 示例与模板可入库，但不得包含真实凭证。
+# .gitignore 不能代替密钥扫描，也不会移除已被 Git 跟踪的凭证。
+.env
+.env.*
+!.env.example
+!.env.sample
+!.env.template
+!.env.*.example
+!.env.*.sample
+!.env.*.template
+
+# 本机应用配置；示例文件 config.toml.example 入库
+/config.toml
+
+# 编辑器与 IDE 个人状态；保留可共享的配置
+# Vim 等编辑器的交换文件与备份
+*.sw[op]
+*~
+
+# VS Code：扩展测试环境
+.vscode-test/
+
+# JetBrains：个人工作区、任务、搁置改动与 HTTP 请求历史
+.idea/**/workspace.xml
+.idea/**/tasks.xml
+.idea/**/shelf/
+.idea/**/httpRequests/
+
+# Visual Studio：本机状态与用户配置
+.vs/
+*.suo
+*.user
+
+# Xcode：用户界面与工作区状态
+xcuserdata/
+*.xcuserstate
+
+# 临时文件
+*.tmp
+*.temp
+.tmp/
+
+# 代理工具：默认忽略本机状态（会话记录、个人设置、工作树），只放行可共享的项目配置
+**/.claude/*
+!**/.claude/settings.json
+!**/.claude/agents/
+!**/.claude/commands/
+!**/.claude/hooks/
+!**/.claude/output-styles/
+!**/.claude/rules/
+!**/.claude/skills/
+!**/.claude/workflows/
+CLAUDE.local.md
+**/.agents/*
+!**/.agents/skills/
+**/.codex/*
+!**/.codex/config.toml
+.opencode/
+.pi/
+
+# 运行日志与进程状态；轮转日志只匹配数字后缀，避免误伤 user.login.ts 一类源码
+*.log
+*.log.[0-9]*
+*.log-[0-9]*
+*.pid
+*.pid.lock
+/logs/
+
+# 构建产物
+# 按目录名通配：Gradle、hvigor、CMake、Rust 与前端多包工程都写入模块内同名目录。
+# 出现同名源码目录时用 ! 例外恢复；docs/ 下的同名目录视为文档主题。
+build/
+target/
+dist/
+!/docs/**/build/
+!/docs/**/target/
+!/docs/**/dist/
+/out/
+
+# 通用工具缓存
+.cache/
+
+# 测试覆盖率报告与中间数据（coverage/ 为业务源码目录时用 ! 例外恢复）
+coverage/
+.nyc_output/
+.coverage
+.coverage.*
+htmlcov/
+
+# ==================== 技术栈规则 ====================
+
+# JavaScript / TypeScript
+# 安装依赖与包管理器本地状态；保留锁文件及 Yarn 共享配置
+node_modules/
+.npm/
+.pnpm-store/
+.yarn/cache/
+.yarn/unplugged/
+.yarn/install-state.gz
+.yarn/build-state.yml
+
+# 编译、检查与构建工具缓存
+*.tsbuildinfo
+.stylelintcache
+.parcel-cache/
+.vite/
+.turbo/
+
+# 框架生成目录
+.next/
+.nuxt/
+.output/
+.svelte-kit/
+.astro/
+
+# Python
+# 虚拟环境与本地依赖
+.venv/
+venv/
+__pypackages__/
+
+# 字节码与包元数据
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+
+# 静态检查缓存与 Notebook 检查点
+.ruff_cache/
+.mypy_cache/
+.ipynb_checkpoints/
+
+# 测试缓存与隔离环境
+.pytest_cache/
+.tox/
+.nox/
+
+# JVM / Gradle
+# 构建缓存与编译结果；保留 Wrapper 和第三方 JAR
+.gradle/
+.kotlin/
+*.class
+
+# 虚拟机崩溃与重放日志
+hs_err_pid*
+replay_pid*
+
+# Android
+# 原生构建中间目录与 Android Studio 抓取；本端 SDK 路径见下方 local.properties
+.cxx/
+.externalNativeBuild/
+captures/
+
+# HarmonyOS
+# hvigor 构建缓存与依赖安装目录（同 node_modules）
+.hvigor/
+oh_modules/
+
+# Android / HarmonyOS 共用的本机配置，记录本机 SDK 路径
+local.properties
+
+# Rust
+# 构建输出 target/ 见“构建产物”；保留 Cargo.lock
+*.rs.bk
+rustc-ice-*.txt
+
+# C / C++
+# CMake 构建目录与生成文件；保留手写 Makefile 和随库分发的原生库
+/cmake-build-*/
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+
+# Swift / Xcode
+# 构建缓存；保留 Package.resolved 和共享工程配置
+.build/
+DerivedData/
+
+# ==================== 项目专有产物 ====================
+
+# 复制到新项目后在此按仓库根锚定填写，例如模型权重目录 /models/blobs/
+/models/blobs/
+
