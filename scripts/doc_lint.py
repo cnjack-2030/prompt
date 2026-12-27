@@ -150,6 +150,18 @@ def has_nested_parens(text: str) -> bool:
     return False
 
 
+def count_paren_pairs(text: str) -> int:
+    """统计成对圆括号数量（兼容中英文圆括号）。"""
+    depth = pairs = 0
+    for ch in text:
+        if ch in ("(", "（"):
+            depth += 1
+        elif ch in (")", "）") and depth > 0:
+            depth -= 1
+            pairs += 1
+    return pairs
+
+
 def has_unescaped_pipe(text: str) -> bool:
     """判断非代码文本中是否包含未转义管道符。"""
     return "|" in mask_syntax(text)
@@ -429,10 +441,13 @@ def _check_dense_long_line(
     line_no: int,
     max_line_width: int,
     max_list_width: int,
+    max_list_prose_width: int,
 ) -> Issue | None:
     syntax = visible_text(stripped, drop_code=True)
     width = display_width(visible_text(stripped))
+    prose_width = display_width(syntax)
     semicolon_count = syntax.count(";") + syntax.count("；")
+    is_list_or_quote = LIST_OR_QUOTE_RE.match(stripped) is not None
     if has_nested_parens(syntax) and semicolon_count >= 1 and width > 80:
         return Issue(
             rule="nested-long-line",
@@ -450,12 +465,45 @@ def _check_dense_long_line(
                 f" 且含 {semicolon_count} 个分号，建议拆为分层短列表"
             ),
         )
-    if width > max_list_width and LIST_OR_QUOTE_RE.match(stripped):
+    if is_list_or_quote and prose_width > max_line_width:
+        body_before_end = syntax.rstrip(" \t”’\"'）)」』】*_~").removesuffix("。")
+        if "。" in body_before_end:
+            return Issue(
+                rule="nested-long-line",
+                path=rel_path,
+                line=line_no,
+                message=(
+                    f"列表或引用单行含多句完整叙述（纯文本宽度 {prose_width}），"
+                    "建议按一条一件事拆为分层短列表"
+                ),
+            )
+        paren_pairs = count_paren_pairs(syntax)
+        if paren_pairs >= 3:
+            return Issue(
+                rule="nested-long-line",
+                path=rel_path,
+                line=line_no,
+                message=(
+                    f"列表或引用单行含 {paren_pairs} 对并列括号（纯文本宽度 {prose_width}），"
+                    "建议拆为分层短列表"
+                ),
+            )
+    if is_list_or_quote and width > max_list_width:
         return Issue(
             rule="long-list-line",
             path=rel_path,
             line=line_no,
             message=f"列表或引用单行可见宽度 {width} 超过上限 {max_list_width}，建议拆为分层短列表",
+        )
+    if is_list_or_quote and prose_width > max_list_prose_width:
+        return Issue(
+            rule="long-list-line",
+            path=rel_path,
+            line=line_no,
+            message=(
+                f"列表或引用单行剥离代码后纯文本宽度 {prose_width} 超过上限 "
+                f"{max_list_prose_width}，建议按一条一件事拆为分层短列表"
+            ),
         )
     return None
 
@@ -468,6 +516,7 @@ def inspect_file(
     max_prose_chars: int,
     max_line_width: int,
     max_list_width: int,
+    max_list_prose_width: int,
 ) -> tuple[DocInfo, list[Link], list[Issue]]:
     """单文件结构、格式、锚点与原始链接解析。"""
     rel_path = file_path.relative_to(root).as_posix()
@@ -559,7 +608,12 @@ def inspect_file(
 
         in_table = False
         dense_issue = _check_dense_long_line(
-            stripped, rel_path, line_no, max_line_width, max_list_width
+            stripped,
+            rel_path,
+            line_no,
+            max_line_width,
+            max_list_width,
+            max_list_prose_width,
         )
         if dense_issue is not None:
             issues.append(dense_issue)
@@ -829,6 +883,12 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         default=300,
         help="列表或引用单行最大可见宽度（默认 300）",
     )
+    parser.add_argument(
+        "--max-list-prose-width",
+        type=int,
+        default=220,
+        help="列表或引用单行剥离行内代码后的最大纯文本可见宽度（默认 220）",
+    )
     parser.add_argument("--json", action="store_true", help="输出 JSON 格式报告")
     return parser.parse_args(argv)
 
@@ -845,6 +905,7 @@ def main(argv: list[str] | None = None) -> int:
         ("--max-prose-chars", args.max_prose_chars),
         ("--max-line-width", args.max_line_width),
         ("--max-list-width", args.max_list_width),
+        ("--max-list-prose-width", args.max_list_prose_width),
     ):
         if value <= 0:
             print(f"错误：{flag_name} 必须为正整数，当前值: {value}", file=sys.stderr)
@@ -877,6 +938,7 @@ def main(argv: list[str] | None = None) -> int:
             max_prose_chars=args.max_prose_chars,
             max_line_width=args.max_line_width,
             max_list_width=args.max_list_width,
+            max_list_prose_width=args.max_list_prose_width,
         )
         docs_by_rel[info.rel_path] = info
         raw_links_by_rel[info.rel_path] = raw_links

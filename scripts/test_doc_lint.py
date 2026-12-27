@@ -324,6 +324,7 @@ class DocLintTests(unittest.TestCase):
                 "--max-prose-chars",
                 "--max-line-width",
                 "--max-list-width",
+                "--max-list-prose-width",
             ):
                 stderr = io.StringIO()
                 with contextlib.redirect_stderr(stderr):
@@ -512,6 +513,58 @@ class DocLintTests(unittest.TestCase):
     def test_long_list_line_hard_limit(self) -> None:
         item = "- " + "说明" * 80 + "；结尾。\n"
         self.assert_rules({"单分号超长列表行": (item, ["long-list-line"])})
+
+    def test_pseudo_list_prose_multi_sentence_and_multi_parens_detected(self) -> None:
+        pseudo_prose = (
+            "- **自动裁决与自主解决**：任务范围内，事实可定论或推演收敛出明确更优解，"
+            "不改变已确认需求与设计、不破坏公开契约、无重大价值权衡且不属于确认事项时，"
+            "直接自动裁决落地并验证，不逐项请示，同时在交付时说明事实依据、关键取舍、改法与验证结果。\n"
+        )
+        multi_sentence = (
+            "- 第一件事先从源码、上游已确认文档、提交历史与实验输出核实事实，确保结论有据可查且没有隐含副作用。"
+            "第二件事再结合产品目标、用户实际使用场景、易用性与实现维护代价收敛出最简方案后统一落地。\n"
+        )
+        multi_parens = (
+            "- 事实无法定论或确认事项有多种做法（含仍拿不准是否改变需求或设计）时，"
+            "先做完不受影响的工作（流程规定立即停报的除外），再基于上述推演合并给出"
+            "（篇幅与影响相称），并列出选项与推荐理由。\n"
+        )
+        # 正常对照：长行内代码撑宽但纯文本不超 220、短多句、短三括号与开头两句引言均不误报
+        code_heavy = (
+            "- 运行 `python3 scripts/module_gate.py --repo . --docs docs/design/server "
+            "--module demo-account --tier full_module --json` 核对路由、数据表与反骨架占位。\n"
+        )
+        short_multi_sent = "- 仅做只读检查。不改项目文件。\n"
+        short_three_parens = "- 范围（甲）、边界（乙）与输出（丙）保持一致。\n"
+        short_intro = "本节概述核心目标。适用于常规维护与发布前核查。\n\n"
+        single_quote_end = (
+            "- 确认全部前置条件均已满足并且无未决风险、无外部环境污染、无越权改动、"
+            "无遗漏边界用例，按既有流程执行完整验证后统一输出结果，确保系统最终对外显式报告“本次任务已经完整执行并验收通过。”\n"
+        )
+        single_bold_end = (
+            "- 确认全部前置条件均已满足并且无未决风险、无外部环境污染、无越权改动、"
+            "无遗漏边界用例，按既有流程执行完整验证后统一输出结果，**必须满足全部验收口径、边界覆盖、异常恢复与回滚演练要求。**\n"
+        )
+        self.assert_rules(
+            {
+                "伪列表纯散文超宽": (pseudo_prose, ["long-list-line"]),
+                "列表多句完整叙述": (multi_sentence, ["nested-long-line"]),
+                "列表三对并列括号超密": (multi_parens, ["nested-long-line"]),
+                "长命令代码不误杀": (code_heavy, []),
+                "短多句不误杀": (short_multi_sent, []),
+                "短三括号不误杀": (short_three_parens, []),
+                "简短两句引言不误杀": (short_intro, []),
+                "行尾引号内单句不误杀": (single_quote_end, []),
+                "行尾粗体内单句不误杀": (single_bold_end, []),
+            }
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_file(root, "README.md", f"# 阈值放宽\n\n{pseudo_prose}")
+            code, report = run_lint(
+                ["--root", str(root), "--max-list-prose-width", "300"]
+            )
+            self.assertEqual(code, 0, report)
 
     def test_docs_topics_named_like_ignored_dirs_are_checked(self) -> None:
         for name in ("build", "worktrees"):
