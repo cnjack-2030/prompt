@@ -193,6 +193,10 @@ class PlanLintTests(unittest.TestCase):
         self.assert_blocked("禁止 normal", plan(card("B", "b"), merge_gate="frozen"), "B")
         # 冻结期间在跑卡允许返修，静态校验不拦截
         self.assert_passes(plan(busy, merge_gate="frozen"))
+        # 非 frozen 门禁下残留 IN_PROGRESS 的 merge_fix 卡必须被静态校验拦截
+        running_fix = card("F", "f", kind="merge_fix", status="IN_PROGRESS")
+        self.assert_blocked("frozen", plan(running_fix, merge_gate="open"))
+        self.assert_blocked("frozen", plan(running_fix, merge_gate="suspended"))
 
     def test_invalid_fields_rejected(self) -> None:
         for name, data in {
@@ -202,6 +206,8 @@ class PlanLintTests(unittest.TestCase):
             "非法状态": plan(card("A", "a", status="DOING")),
             "重复 id": plan(card("A", "a"), card("A", "b")),
             "布尔当整数": plan(card("A", "a"), max_concurrency=True),
+            "空卡 id": plan(card("  ", "a")),
+            "空批次名": plan(card("A", "a", batch="")),
             "空写范围": plan(card("A", "a", allowed_paths=[])),
             "修复次数超限": plan(card("A", "a"), merge_fix_attempts=3),
             "缺字段": {"plan_state": {}, "task_items": []},

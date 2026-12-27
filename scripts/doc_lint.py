@@ -45,7 +45,9 @@ LINK_RE = re.compile(
 )
 LINK_DEF_RE = re.compile(r"^ {0,3}\[(?!\^)([^\[\]]+)\]:\s*(<[^<>]*>|\S+)")
 HTML_TAG_RE = re.compile(r"</?([a-zA-Z][\w-]*)(?:\s[^<>]*)?/?>")
-HTML_ATTR_RE = re.compile(r"\s(href|src|id|name)\s*=\s*(?:\"([^\"]*)\"|'([^']*)')", re.I)
+HTML_ATTR_RE = re.compile(
+    r"\s(href|src|id|name)\s*=\s*(?:\"([^\"]*)\"|'([^']*)')", re.IGNORECASE
+)
 FRONT_MATTER_KEY_RE = re.compile(r"^[A-Za-z_][\w-]*\s*:")
 TABLE_SEP_RE = re.compile(r"^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)+\|?\s*$")
 KEBAB_DIR_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")

@@ -28,6 +28,7 @@ import sys
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
+from urllib.parse import unquote
 
 TIERS = ("skeleton", "vertical_slice", "full_module")
 
@@ -257,15 +258,15 @@ def _matches_any_prefix(route: str, prefixes: tuple[str, ...]) -> bool:
 
 
 def _rust_raw_string_end(text: str, start: int) -> int:
-    """若 text[start:] 为 Rust 原始字符串 r#\"...\"#，返回结束后的下标，否则返回 -1。"""
+    """若 text[start:] 为 Rust 原始字符串（r/br/cr + #*"..."#*），返回结束后的下标，否则返回 -1。"""
     n = len(text)
     if text[start] != "r":
         return -1
     if start > 0 and (text[start - 1].isalnum() or text[start - 1] == "_"):
-        is_byte_prefix = text[start - 1] == "b" and (
+        is_prefixed = text[start - 1] in ("b", "c") and (
             start == 1 or not (text[start - 2].isalnum() or text[start - 2] == "_")
         )
-        if not is_byte_prefix:
+        if not is_prefixed:
             return -1
     j = start + 1
     hashes = 0
@@ -397,74 +398,79 @@ def _strip_sql_comments(text: str) -> str:
     return "".join(out)
 
 
-def _find_matching_delim(src: str, open_idx: int, open_ch: str, close_ch: str) -> int:
-    depth = 0
-    i = open_idx
-    n = len(src)
+def _mask_rust_strings(clean_text: str) -> str:
+    """将去注释后的 Rust 字符串与字符字面量替换为等长空格（保留换行符），使索引与原文一一对应。"""
+    out: list[str] = []
+    i = 0
+    n = len(clean_text)
     while i < n:
-        ch = src[i]
-        raw_end = _rust_raw_string_end(src, i)
+        raw_end = _rust_raw_string_end(clean_text, i)
         if raw_end != -1:
+            out.append(
+                "".join("\n" if c == "\n" else " " for c in clean_text[i:raw_end])
+            )
             i = raw_end
             continue
-        if ch == "'":
-            char_end = _rust_char_literal_end(src, i)
+        if clean_text[i] == "'":
+            char_end = _rust_char_literal_end(clean_text, i)
             if char_end != -1:
+                out.append(" " * (char_end - i))
                 i = char_end
                 continue
-        if ch == '"':
+        if clean_text[i] == '"':
+            out.append(" ")
             i += 1
             while i < n:
-                if src[i] == "\\" and i + 1 < n:
+                c = clean_text[i]
+                if c == "\\" and i + 1 < n:
+                    out.append(" \n" if clean_text[i + 1] == "\n" else "  ")
                     i += 2
-                elif src[i] == '"':
+                elif c == '"':
+                    out.append(" ")
                     i += 1
                     break
                 else:
+                    out.append("\n" if c == "\n" else " ")
                     i += 1
             continue
+        out.append(clean_text[i])
+        i += 1
+    return "".join(out)
+
+
+def _strip_rust_comments_and_strings(text: str) -> str:
+    """移除 Rust 注释、字符串与字符字面量内容，保留换行符以维持行号。"""
+    return _mask_rust_strings(_strip_rust_comments(text))
+
+
+def _find_matching_delim(
+    masked: str, open_idx: int, open_ch: str, close_ch: str
+) -> int:
+    """在已等长屏蔽注释与字符串的文本上定位成对分隔符闭合位置。"""
+    depth = 0
+    for i in range(open_idx, len(masked)):
+        ch = masked[i]
         if ch == open_ch:
             depth += 1
         elif ch == close_ch:
             depth -= 1
             if depth == 0:
                 return i
-        i += 1
     return -1
 
 
-def _split_top_level_args(src: str, open_paren: int) -> tuple[list[str], int]:
-    close_paren = _find_matching_delim(src, open_paren, "(", ")")
+def _split_top_level_args(
+    clean: str, masked: str, open_paren: int
+) -> tuple[list[tuple[str, str]], int]:
+    """按顶层逗号切分参数，返回每项的 (去注释原文切片, 等长去字符串切片) 与闭合括号位置。"""
+    close_paren = _find_matching_delim(masked, open_paren, "(", ")")
     if close_paren == -1:
         return [], -1
-    inner = src[open_paren + 1 : close_paren]
-    args: list[str] = []
-    buf_start = 0
+    args: list[tuple[str, str]] = []
+    seg_start = open_paren + 1
     depth_paren = depth_brack = depth_brace = 0
-    i = 0
-    n = len(inner)
-    while i < n:
-        ch = inner[i]
-        raw_end = _rust_raw_string_end(inner, i)
-        if raw_end != -1:
-            i = raw_end
-            continue
-        if ch == "'":
-            char_end = _rust_char_literal_end(inner, i)
-            if char_end != -1:
-                i = char_end
-                continue
-        if ch == '"':
-            i += 1
-            while i < n:
-                if inner[i] == "\\" and i + 1 < n:
-                    i += 2
-                elif inner[i] == '"':
-                    i += 1
-                    break
-                else:
-                    i += 1
-            continue
+    for i in range(open_paren + 1, close_paren):
+        ch = masked[i]
         if ch == "(":
             depth_paren += 1
         elif ch == ")":
@@ -478,33 +484,35 @@ def _split_top_level_args(src: str, open_paren: int) -> tuple[list[str], int]:
         elif ch == "}":
             depth_brace -= 1
         elif ch == "," and depth_paren == 0 and depth_brack == 0 and depth_brace == 0:
-            args.append(inner[buf_start:i])
-            buf_start = i + 1
-        i += 1
-    tail = inner[buf_start:]
-    if tail.strip():
-        args.append(tail)
+            args.append((clean[seg_start:i], masked[seg_start:i]))
+            seg_start = i + 1
+    tail_clean = clean[seg_start:close_paren]
+    if tail_clean.strip():
+        args.append((tail_clean, masked[seg_start:close_paren]))
     return args, close_paren
 
 
-def _extract_fn_spans(clean_src: str) -> dict[str, tuple[int, int, str]]:
-    spans: dict[str, tuple[int, int, str]] = {}
-    for m in RUST_FN_HEADER_RE.finditer(clean_src):
+def _extract_fn_spans(
+    clean_src: str, masked_src: str
+) -> dict[str, tuple[int, int, str, str]]:
+    spans: dict[str, tuple[int, int, str, str]] = {}
+    for m in RUST_FN_HEADER_RE.finditer(masked_src):
         fn_name = m.group(1)
-        param_close = _find_matching_delim(clean_src, m.end() - 1, "(", ")")
+        param_close = _find_matching_delim(masked_src, m.end() - 1, "(", ")")
         if param_close == -1:
             continue
-        brace_open = clean_src.find("{", param_close + 1)
-        semi = clean_src.find(";", param_close + 1)
+        brace_open = masked_src.find("{", param_close + 1)
+        semi = masked_src.find(";", param_close + 1)
         if brace_open == -1 or (semi != -1 and semi < brace_open):
             continue
-        brace_close = _find_matching_delim(clean_src, brace_open, "{", "}")
+        brace_close = _find_matching_delim(masked_src, brace_open, "{", "}")
         if brace_close == -1:
             continue
         spans[fn_name] = (
             brace_open + 1,
             brace_close,
             clean_src[brace_open + 1 : brace_close],
+            masked_src[brace_open + 1 : brace_close],
         )
     return spans
 
@@ -515,55 +523,63 @@ def _extract_string_literal(arg: str) -> str | None:
 
 
 def _extract_routes_from_expr(
-    expr: str,
-    fn_bodies: dict[str, str],
+    expr_clean: str,
+    expr_masked: str,
+    fn_bodies: dict[str, tuple[str, str]],
     prefix: str = "",
     visited_fns: frozenset[str] = frozenset(),
     consumed_fns: set[str] | None = None,
 ) -> set[str]:
-    """解析 Axum .route() / .route_service() / .nest()（含内联嵌套与同文件子函数嵌套）。"""
+    """解析 Axum .route() / .route_service() / .nest()（在去字符串视图定位调用，防字面量误匹配）。"""
     routes: set[str] = set()
-    own_segments: list[str] = []
+    own_masked_segments: list[str] = []
     pos = 0
     while True:
-        match = ROUTER_CALL_RE.search(expr, pos)
+        match = ROUTER_CALL_RE.search(expr_masked, pos)
         if not match:
-            own_segments.append(expr[pos:])
+            own_masked_segments.append(expr_masked[pos:])
             break
-        own_segments.append(expr[pos : match.start()])
+        own_masked_segments.append(expr_masked[pos : match.start()])
         kind = match.group(1)
         open_paren = match.end() - 1
-        args, close_paren = _split_top_level_args(expr, open_paren)
+        args, close_paren = _split_top_level_args(expr_clean, expr_masked, open_paren)
         if close_paren == -1:
-            own_segments.append(expr[match.start() :])
+            own_masked_segments.append(expr_masked[match.start() :])
             break
         if kind in ("route", "route_service") and args:
-            lit = _extract_string_literal(args[0])
+            lit = _extract_string_literal(args[0][0])
             if lit is not None:
                 joined = _normalize_route(_join_route(prefix, lit))
                 if joined.startswith("/"):
                     routes.add(joined)
         elif kind == "nest" and len(args) >= 2:
-            sub_prefix = _extract_string_literal(args[0])
+            sub_prefix = _extract_string_literal(args[0][0])
             if sub_prefix is not None:
                 next_prefix = _join_route(prefix, sub_prefix)
                 routes.update(
                     _extract_routes_from_expr(
-                        args[1], fn_bodies, next_prefix, visited_fns, consumed_fns
+                        args[1][0],
+                        args[1][1],
+                        fn_bodies,
+                        next_prefix,
+                        visited_fns,
+                        consumed_fns,
                     )
                 )
         pos = close_paren + 1
 
     if prefix:
-        own_text = "".join(own_segments)
-        for call in CALL_IDENT_RE.finditer(own_text):
+        own_masked = "".join(own_masked_segments)
+        for call in CALL_IDENT_RE.finditer(own_masked):
             fn_name = call.group(1)
             if fn_name in fn_bodies and fn_name not in visited_fns:
                 if consumed_fns is not None:
                     consumed_fns.add(fn_name)
+                body_clean, body_masked = fn_bodies[fn_name]
                 routes.update(
                     _extract_routes_from_expr(
-                        fn_bodies[fn_name],
+                        body_clean,
+                        body_masked,
                         fn_bodies,
                         prefix,
                         visited_fns | {fn_name},
@@ -573,21 +589,33 @@ def _extract_routes_from_expr(
     return routes
 
 
-def _extract_file_axum_routes(clean_text: str) -> set[str]:
-    fn_spans = _extract_fn_spans(clean_text)
-    fn_bodies = {name: body for name, (_, _, body) in fn_spans.items()}
+def _extract_file_axum_routes(
+    clean_text: str, masked_text: str | None = None
+) -> set[str]:
+    masked = _mask_rust_strings(clean_text) if masked_text is None else masked_text
+    fn_spans = _extract_fn_spans(clean_text, masked)
+    fn_bodies = {
+        name: (body_clean, body_masked)
+        for name, (_, _, body_clean, body_masked) in fn_spans.items()
+    }
     consumed_fns: set[str] = set()
-    _extract_routes_from_expr(clean_text, fn_bodies, consumed_fns=consumed_fns)
+    routes = _extract_routes_from_expr(
+        clean_text, masked, fn_bodies, consumed_fns=consumed_fns
+    )
     if not consumed_fns:
-        return _extract_routes_from_expr(clean_text, fn_bodies)
+        return routes
     # 已被 .nest() 消费的子路由函数不再以空前缀重复提取其内部相对路径
-    chars = list(clean_text)
+    clean_chars = list(clean_text)
+    masked_chars = list(masked)
     for fn_name in consumed_fns:
-        start, end, _ = fn_spans[fn_name]
+        start, end, _, _ = fn_spans[fn_name]
         for idx in range(start, end):
-            if chars[idx] != "\n":
-                chars[idx] = " "
-    return _extract_routes_from_expr("".join(chars), fn_bodies)
+            if clean_chars[idx] != "\n":
+                clean_chars[idx] = " "
+                masked_chars[idx] = " "
+    return _extract_routes_from_expr(
+        "".join(clean_chars), "".join(masked_chars), fn_bodies
+    )
 
 
 def extract_openapi_routes(repo: Path) -> tuple[set[str], bool]:
@@ -689,10 +717,11 @@ def extract_axum_routes(
         rel_str = str(rs.relative_to(repo))
         raw_text = rs.read_text(encoding="utf-8", errors="ignore")
         clean_text = _strip_rust_comments(raw_text)
-        routes.update(_extract_file_axum_routes(clean_text))
+        masked_text = _mask_rust_strings(clean_text)
+        routes.update(_extract_file_axum_routes(clean_text, masked_text))
         if any(k in rs.name.lower() for k in ("http", "route", "handler")):
-            for m in EMPTY_HANDLER_RE.finditer(clean_text):
-                line_no = clean_text.count("\n", 0, m.start()) + 1
+            for m in EMPTY_HANDLER_RE.finditer(masked_text):
+                line_no = masked_text.count("\n", 0, m.start()) + 1
                 empty_handlers.append(f"{rel_str}:{line_no}")
     return routes, empty_handlers
 
@@ -764,8 +793,9 @@ def extract_code_tables(repo: Path, scan_root: Path | None = None) -> set[str]:
     if not src_root.exists():
         return tables
     for f in _iter_files(src_root, exts={".sql", ".rs"}, include_tests=False):
+        rel_lower = f.relative_to(repo).as_posix().lower()
         if f.suffix.lower() == ".rs" and not any(
-            k in str(f).lower() for k in ("migrat", "schema", "ddl", "db")
+            k in rel_lower for k in ("migrat", "schema", "ddl", "db")
         ):
             continue
         raw = f.read_text(encoding="utf-8", errors="ignore")
@@ -782,43 +812,42 @@ def extract_code_tables(repo: Path, scan_root: Path | None = None) -> set[str]:
     return tables
 
 
-def _strip_rust_comments_and_strings(text: str) -> str:
-    """移除 Rust 注释、字符串与字符字面量内容，保留换行符以维持行号。"""
-    clean = _strip_rust_comments(text)
-    out: list[str] = []
-    i = 0
-    n = len(clean)
-    while i < n:
-        raw_end = _rust_raw_string_end(clean, i)
-        if raw_end != -1:
-            out.append("".join("\n" if c == "\n" else " " for c in clean[i:raw_end]))
-            i = raw_end
-            continue
-        if clean[i] == "'":
-            char_end = _rust_char_literal_end(clean, i)
-            if char_end != -1:
-                out.append(" " * (char_end - i))
-                i = char_end
-                continue
-        if clean[i] == '"':
-            out.append(" ")
-            i += 1
-            while i < n:
-                c = clean[i]
-                if c == "\\" and i + 1 < n:
-                    out.append("  ")
-                    i += 2
-                elif c == '"':
-                    out.append(" ")
-                    i += 1
-                    break
-                else:
-                    out.append("\n" if c == "\n" else " ")
-                    i += 1
-            continue
-        out.append(clean[i])
-        i += 1
-    return "".join(out)
+def _disabled_bootstrap() -> dict[str, Any]:
+    return {
+        "enabled": False,
+        "total_crates": 0,
+        "wired_count": 0,
+        "unwired": [],
+        "sync_shells": [],
+        "modules": [],
+    }
+
+
+def _disabled_requirements() -> dict[str, Any]:
+    return {
+        "enabled": False,
+        "reqs_dir": None,
+        "total_docs": 0,
+        "total_req_ids": 0,
+        "covered_docs": 0,
+        "gap_docs": 0,
+        "items": [],
+        "req_gaps": [],
+    }
+
+
+def _resolve_md_link(base_file: Path, raw_target: str) -> Path | None:
+    target = unquote(raw_target.split("?", 1)[0]).strip()
+    if (
+        not target
+        or "\0" in target
+        or target.lower().startswith(("http://", "https://", "mailto:", "tel:"))
+    ):
+        return None
+    try:
+        return (base_file.parent / target).resolve()
+    except (OSError, ValueError):
+        return None
 
 
 def _rust_refs_crate(code_no_str: str, ident: str) -> bool:
@@ -876,14 +905,7 @@ def check_bootstrap_wiring(repo: Path, module_filter: str | None) -> dict[str, A
     app_src = repo / "src" / "server" / "app" / "src"
     crates_root = repo / "src" / "server" / "crates"
     if not app_src.is_dir() or not crates_root.is_dir():
-        return {
-            "enabled": False,
-            "total_crates": 0,
-            "wired_count": 0,
-            "unwired": [],
-            "sync_shells": [],
-            "modules": [],
-        }
+        return _disabled_bootstrap()
 
     # 收集所有 workspace crate 的真实包名与生产源码
     crate_entries: list[tuple[str, str, Path, bool, bool, bool, int, str]] = []
@@ -981,20 +1003,14 @@ def scan_antipatterns(repo: Path, scan_root: Path | None = None) -> dict[str, An
         is_rs = f.suffix.lower() == ".rs"
         no_comment_text = _strip_rust_comments(raw_text) if is_rs else raw_text
         no_string_text = (
-            _strip_rust_comments_and_strings(raw_text) if is_rs else raw_text
+            _mask_rust_strings(no_comment_text) if is_rs else raw_text
         )
-        raw_lines = raw_text.splitlines()
-        no_comment_lines = no_comment_text.splitlines()
-        no_string_lines = no_string_text.splitlines()
-        for idx, raw_line in enumerate(raw_lines, start=1):
-            no_str_line = (
-                no_string_lines[idx - 1] if idx - 1 < len(no_string_lines) else raw_line
-            )
-            no_cmt_line = (
-                no_comment_lines[idx - 1]
-                if idx - 1 < len(no_comment_lines)
-                else raw_line
-            )
+        raw_lines = raw_text.split("\n")
+        no_comment_lines = no_comment_text.split("\n")
+        no_string_lines = no_string_text.split("\n")
+        for idx, (raw_line, no_cmt_line, no_str_line) in enumerate(
+            zip(raw_lines, no_comment_lines, no_string_lines, strict=True), start=1
+        ):
             for name, regex in NO_STRING_MACRO_PATTERNS:
                 if regex.search(no_str_line):
                     counts[name] += 1
@@ -1091,16 +1107,7 @@ def check_requirements_baseline(
     all_modules: list[dict[str, Any]],
 ) -> dict[str, Any]:
     if not reqs_dir or not reqs_dir.is_dir():
-        return {
-            "enabled": False,
-            "reqs_dir": None,
-            "total_docs": 0,
-            "total_req_ids": 0,
-            "covered_docs": 0,
-            "gap_docs": 0,
-            "items": [],
-            "req_gaps": [],
-        }
+        return _disabled_requirements()
 
     design_files = [
         f
@@ -1124,8 +1131,8 @@ def check_requirements_baseline(
         d_rel = str(df.relative_to(repo))
         d_text = df.read_text(encoding="utf-8", errors="ignore")
         for m in MD_LINK_RE.finditer(d_text):
-            target = (df.parent / m.group(1)).resolve()
-            if target in req_resolved_set:
+            target = _resolve_md_link(df, m.group(1))
+            if target is not None and target in req_resolved_set:
                 design_backlinks[target].add(d_rel)
 
     has_repo_tests = _repo_has_tests(repo, all_modules)
@@ -1143,8 +1150,8 @@ def check_requirements_baseline(
 
         matched_designs: set[str] = set(design_backlinks.get(rf.resolve(), set()))
         for m in MD_LINK_RE.finditer(text):
-            target = (rf.parent / m.group(1)).resolve()
-            if target in design_by_resolved:
+            target = _resolve_md_link(rf, m.group(1))
+            if target is not None and target in design_by_resolved:
                 matched_designs.add(design_by_resolved[target])
         tokens = _stem_tokens(stem)
         for d_rel, d_stem in design_index:
@@ -1227,12 +1234,7 @@ def evaluate_gate(
         r for r in raw_openapi_routes if _matches_any_prefix(r, route_prefixes)
     }
     axum_routes = {r for r in raw_axum_routes if _matches_any_prefix(r, route_prefixes)}
-    # 若按单 crate 过滤，仅在未指定专属设计子目录时取 crate 自身路由；路由对账始终以当前 docs_dir 声明为基准
-    code_routes = (
-        axum_routes
-        if (target_crate_dir is not None and not has_openapi)
-        else (openapi_routes | axum_routes)
-    )
+    code_routes = openapi_routes | axum_routes
 
     missing_concrete = sorted(
         r for r in doc_concrete if not _route_is_covered(r, code_routes)
@@ -1251,37 +1253,26 @@ def evaluate_gate(
     table_total = len(doc_tables)
     table_pct = round(matched_tables / table_total * 100, 1) if table_total else 100.0
 
-    full_bootstrap = check_bootstrap_wiring(repo, None)
+    needs_reqs = not module_filter and bool(reqs_dir and reqs_dir.is_dir())
     if module_filter:
         bootstrap = check_bootstrap_wiring(repo, module_filter)
+        req_modules: list[dict[str, Any]] = []
     elif is_subdocs:
-        bootstrap = {
-            "enabled": False,
-            "total_crates": 0,
-            "wired_count": 0,
-            "unwired": [],
-            "sync_shells": [],
-            "modules": [],
-        }
+        bootstrap = _disabled_bootstrap()
+        req_modules = (
+            check_bootstrap_wiring(repo, None)["modules"] if needs_reqs else []
+        )
     else:
-        bootstrap = full_bootstrap
+        bootstrap = check_bootstrap_wiring(repo, None)
+        req_modules = bootstrap["modules"]
 
     quality = scan_antipatterns(repo, target_crate_dir)
     quality["empty_handlers"] = empty_handlers
 
     requirements = (
-        check_requirements_baseline(repo, docs_dir, reqs_dir, full_bootstrap["modules"])
-        if not module_filter
-        else {
-            "enabled": False,
-            "reqs_dir": None,
-            "total_docs": 0,
-            "total_req_ids": 0,
-            "covered_docs": 0,
-            "gap_docs": 0,
-            "items": [],
-            "req_gaps": [],
-        }
+        check_requirements_baseline(repo, docs_dir, reqs_dir, req_modules)
+        if needs_reqs
+        else _disabled_requirements()
     )
 
     blockers: list[str] = []
@@ -1458,7 +1449,16 @@ def format_text(report: GateReport) -> str:
                 f"   含 HTTP 但 0 async fn 同步壳: {', '.join(b['sync_shells'])}"
             )
     else:
-        lines.append("3. 组合根可达性: 非多 crate 组合根布局（跳过）")
+        repo_path = Path(report.repo)
+        has_workspace_layout = (repo_path / "src" / "server" / "app" / "src").is_dir() and (
+            repo_path / "src" / "server" / "crates"
+        ).is_dir()
+        reason = (
+            "设计子目录模式跳过全仓组合根"
+            if has_workspace_layout
+            else "非多 crate 组合根布局（跳过）"
+        )
+        lines.append(f"3. 组合根可达性: {reason}")
 
     q = report.quality
     c = q["counts"]

@@ -219,6 +219,9 @@ class ModuleGateTests(unittest.TestCase):
                 fn is_quote(c: char) -> bool { c == '"' }
                 // 注释里的 .route("/api/v1/commented", get(h)) 不应计入
                 /* 块注释 .route("/api/v1/blocked", get(h)) */
+                pub const DOC_HINT: &str = r#"example: .route("/api/v1/in-raw-str", get(h))"#;
+                pub const FAKE_FN: &str = "fn fake() { Router::new().route(\"/api/v1/in-str-fn\", get(h)) }";
+                pub const C_RAW: &core::ffi::CStr = cr#"// not comment, .route("/api/v1/in-c-raw", get(h)) todo!()"#;
                 pub fn router() -> Router {
                     Router::new()
                         .route("/api/v1/items", get(list_items))
@@ -237,7 +240,7 @@ class ModuleGateTests(unittest.TestCase):
                 }
                 """,
             )
-            routes, _ = module_gate.extract_axum_routes(root)
+            routes, empty_handlers = module_gate.extract_axum_routes(root)
             self.assertEqual(
                 routes,
                 {
@@ -247,9 +250,14 @@ class ModuleGateTests(unittest.TestCase):
                     "/api/v1/exports/vouchers/preview",
                 },
             )
+            self.assertEqual(empty_handlers, [])
             self.assertNotIn("/api/v1/fake-literal", routes)
             self.assertNotIn("/api/v1/commented", routes)
             self.assertNotIn("/api/v1/blocked", routes)
+            self.assertNotIn("/api/v1/in-raw-str", routes)
+            self.assertNotIn("/api/v1/in-str-fn", routes)
+            self.assertNotIn("/api/v1/in-c-raw", routes)
+            self.assertEqual(module_gate.scan_antipatterns(root)["counts"]["todo!()"], 0)
 
     def test_unimplemented_doc_prefix_commented_sql_and_antipatterns_blocked(
         self,
@@ -374,6 +382,61 @@ class ModuleGateTests(unittest.TestCase):
                 "full_module",
             )
             self.assertEqual(bad_mod, 2)
+
+    def test_percent_encoded_req_links_and_parent_dir_isolation(self) -> None:
+        """URL 编码中文需求链接与畸形 %00 链接安全解析；父目录含 db 不误扫普通 .rs 建表。"""
+        with tempfile.TemporaryDirectory(prefix="db_parent_") as tmp:
+            root = Path(tmp) / "repo"
+            _write(root, "docs/requirements/安全账号.md", "# 安全账号\n- R01 登录\n")
+            _write(
+                root,
+                "docs/design/server/auth.md",
+                (
+                    "承接 [安全账号](../../requirements/%E5%AE%89%E5%85%A8%E8%B4%A6%E5%8F%B7.md?v=1)。\n"
+                    "[忽略空字节](bad%00.md)\n"
+                    "CREATE TABLE real_accounts (id UUID);\n"
+                ),
+            )
+            _write(
+                root,
+                "src/normal.rs",
+                'pub const EXAMPLE: &str = "CREATE TABLE fake_from_normal (id INT);";\n',
+            )
+            _write(root, "src/migrations.sql", "CREATE TABLE real_accounts (id UUID);\n")
+            _write(root, "src/server/app/src/main.rs", "use m::run;\nfn main() { run(); }\n")
+            _write(root, "src/server/crates/m/Cargo.toml", '[package]\nname = "m"\n')
+            _write(root, "src/server/crates/m/src/lib.rs", "pub fn run() {}\n")
+            _write(root, "tests/it.rs", "#[test] fn ok() {}\n")
+
+            self.assertEqual(module_gate.extract_code_tables(root), {"real_accounts"})
+            code, out = _run_gate(
+                "--repo", str(root), "--tier", "full_module", "--json"
+            )
+            self.assertEqual(code, 0, out)
+            payload = json.loads(out)
+            self.assertEqual(payload["requirements"]["req_gaps"], [])
+
+            # 指定设计子目录跳过全仓组合根时如实标明原因，而非误报非多 crate 布局
+            sub_code, sub_out = _run_gate(
+                "--repo",
+                str(root),
+                "--docs",
+                str(root / "docs/design/server"),
+                "--tier",
+                "full_module",
+            )
+            self.assertEqual(sub_code, 0, sub_out)
+            self.assertIn("设计子目录模式跳过全仓组合根", sub_out)
+
+            # Rust 字符串反斜杠续行不得吞换行符或导致后续 todo!() 行号错位
+            _write(
+                root,
+                "src/server/crates/m/src/lib.rs",
+                'pub const S: &str = "line1\\\n    line2";\npub fn run() { todo!() }\n',
+            )
+            anti = module_gate.scan_antipatterns(root)
+            self.assertEqual(anti["counts"]["todo!()"], 1)
+            self.assertEqual(anti["samples"]["todo!()"][0]["line"], 3)
 
 
 if __name__ == "__main__":

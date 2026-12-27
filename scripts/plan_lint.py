@@ -69,6 +69,13 @@ def _get(data: Any, key: str, kind: type, where: str) -> Any:
     return value
 
 
+def _get_nonempty_str(data: Any, key: str, where: str) -> str:
+    value = _get(data, key, str, where)
+    if not value.strip():
+        raise PlanError(f"{where}.{key} 须为非空字符串")
+    return value
+
+
 def _get_enum(data: Any, key: str, allowed: set[str], where: str) -> str:
     value = _get(data, key, str, where)
     if value not in allowed:
@@ -97,8 +104,8 @@ def _parse_path(raw: str, where: str) -> RepoPath:
     return parts
 
 
-def _parse_exit_metrics(item: Any, where: str) -> dict[str, int | bool] | None:
-    if not isinstance(item, dict) or item.get("exit_metrics") is None:
+def _parse_exit_metrics(item: dict[str, Any], where: str) -> dict[str, int | bool] | None:
+    if item.get("exit_metrics") is None:
         return None
     raw = _get(item, "exit_metrics", dict, where)
     metrics: dict[str, int | bool] = {}
@@ -118,19 +125,19 @@ def parse_plan(data: Any) -> Plan:
     state = _get(data, "plan_state", dict, "台账")
     cards: dict[str, Card] = {}
     for idx, item in enumerate(_get(data, "task_items", list, "台账")):
-        card_id = _get(item, "id", str, f"task_items[{idx}]")
+        card_id = _get_nonempty_str(item, "id", f"task_items[{idx}]")
         where = f"卡 {card_id}"
         if card_id in cards:
             raise PlanError(f"{where} 的 id 重复")
         delivery_tier = (
             _get_enum(item, "delivery_tier", DELIVERY_TIERS, where)
-            if isinstance(item, dict) and item.get("delivery_tier") is not None
+            if item.get("delivery_tier") is not None
             else None
         )
         cards[card_id] = Card(
             id=card_id,
             kind=_get_enum(item, "kind", KINDS, where),
-            batch=_get(item, "batch", str, where),
+            batch=_get_nonempty_str(item, "batch", where),
             depends_on=_get_strings(item, "depends_on", where),
             allowed_paths=_get_paths(item, "allowed_paths", where),
             verify_scope=_get_paths(item, "verify_scope", where),
@@ -329,6 +336,8 @@ def check_plan(plan: Plan) -> list[str]:
     if len(running) > plan.max_concurrency:
         issues.append(f"在跑 {len(running)} 张，超过并发上限 {plan.max_concurrency}")
     for idx, card in enumerate(running):
+        if card.kind == "merge_fix" and plan.merge_gate != "frozen":
+            issues.append(f"在跑卡 {card.id} 为 merge_fix，但 merge_gate 为 {plan.merge_gate}（须为 frozen）")
         issues.extend(_unmet_dependencies(plan, card))
         for other in running[idx + 1 :]:
             issues.extend(_conflicts(card, other))
