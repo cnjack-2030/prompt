@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -257,7 +258,9 @@ class ModuleGateTests(unittest.TestCase):
             self.assertNotIn("/api/v1/in-raw-str", routes)
             self.assertNotIn("/api/v1/in-str-fn", routes)
             self.assertNotIn("/api/v1/in-c-raw", routes)
-            self.assertEqual(module_gate.scan_antipatterns(root)["counts"]["todo!()"], 0)
+            self.assertEqual(
+                module_gate.scan_antipatterns(root)["counts"]["todo!()"], 0
+            )
 
     def test_unimplemented_doc_prefix_commented_sql_and_antipatterns_blocked(
         self,
@@ -402,8 +405,14 @@ class ModuleGateTests(unittest.TestCase):
                 "src/normal.rs",
                 'pub const EXAMPLE: &str = "CREATE TABLE fake_from_normal (id INT);";\n',
             )
-            _write(root, "src/migrations.sql", "CREATE TABLE real_accounts (id UUID);\n")
-            _write(root, "src/server/app/src/main.rs", "use m::run;\nfn main() { run(); }\n")
+            _write(
+                root, "src/migrations.sql", "CREATE TABLE real_accounts (id UUID);\n"
+            )
+            _write(
+                root,
+                "src/server/app/src/main.rs",
+                "use m::run;\nfn main() { run(); }\n",
+            )
             _write(root, "src/server/crates/m/Cargo.toml", '[package]\nname = "m"\n')
             _write(root, "src/server/crates/m/src/lib.rs", "pub fn run() {}\n")
             _write(root, "tests/it.rs", "#[test] fn ok() {}\n")
@@ -437,6 +446,109 @@ class ModuleGateTests(unittest.TestCase):
             anti = module_gate.scan_antipatterns(root)
             self.assertEqual(anti["counts"]["todo!()"], 1)
             self.assertEqual(anti["samples"]["todo!()"][0]["line"], 3)
+
+    def test_split_openapi_contracts_per_audience_merged(self) -> None:
+        """按端面拆分的 contracts/openapi-*.json 能自动聚合路由与前缀。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write(
+                root,
+                "docs/design/routes.md",
+                "- `POST /app/v1/sessions`\n- `GET /console/v1/orgs`\n- `GET /admin/v1/audit`\n",
+            )
+            _write(
+                root,
+                "contracts/openapi-app.json",
+                json.dumps({"openapi": "3.1.0", "paths": {"/app/v1/sessions": {}}}),
+            )
+            _write(
+                root,
+                "contracts/openapi-console.json",
+                json.dumps({"openapi": "3.1.0", "paths": {"/console/v1/orgs": {}}}),
+            )
+            _write(
+                root,
+                "contracts/openapi-admin.json",
+                json.dumps({"openapi": "3.1.0", "paths": {"/admin/v1/audit": {}}}),
+            )
+            rep = module_gate.evaluate_gate(
+                root, root / "docs/design", None, "full_module", None
+            )
+            self.assertEqual(rep.status, "PASS", rep.blockers)
+            self.assertEqual(
+                rep.routes["prefixes"], ["/admin/v1", "/app/v1", "/console/v1"]
+            )
+            self.assertEqual(rep.routes["openapi_total"], 3)
+
+    def test_unimplemented_audience_prefix_and_non_object_openapi_json(self) -> None:
+        """未实现端面（含自定义端面名）路由必须被发现并阻断，非法非对象 OpenAPI JSON 不得崩溃。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write(
+                root,
+                "docs/design/routes.md",
+                (
+                    "- `POST /app/v1/sessions`\n"
+                    "- `GET /console/v1/orgs`\n"
+                    "| `POST` | `/partner-hub/v1/orders` | 创建订单 |\n"
+                    "- POST `/merchant-hub/v1/payouts`\n"
+                ),
+            )
+            _write(
+                root,
+                "contracts/openapi-app.json",
+                json.dumps({"openapi": "3.1.0", "paths": {"/app/v1/sessions": {}}}),
+            )
+            _write(root, "contracts/openapi-broken.json", "[]")
+            rep = module_gate.evaluate_gate(
+                root, root / "docs/design", None, "full_module", None
+            )
+            self.assertEqual(rep.status, "MISSING_IMPL")
+            self.assertEqual(
+                rep.routes["prefixes"],
+                ["/app/v1", "/console/v1", "/merchant-hub/v1", "/partner-hub/v1"],
+            )
+            self.assertEqual(
+                rep.routes["missing_concrete"],
+                [
+                    "/console/v1/orgs",
+                    "/merchant-hub/v1/payouts",
+                    "/partner-hub/v1/orders",
+                ],
+            )
+
+    def test_module_mode_and_file_location_import(self) -> None:
+        """拆分 module_gate_lib 后，python -m 与按文件路径动态导入仍可正常运行。"""
+        script_path = Path(__file__).resolve().parent / "module_gate.py"
+        repo_root = script_path.parent.parent
+        proc = subprocess.run(
+            [sys.executable, "-m", "scripts.module_gate", "--help"],
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("Rust/Axum", proc.stdout)
+
+        # 在干净子进程中以非脚本目录为 cwd 按文件路径加载，验证不依赖外部 sys.path 配置
+        loader_code = (
+            "import importlib.util, sys; "
+            "spec = importlib.util.spec_from_file_location('mg_iso', sys.argv[1]); "
+            "mod = importlib.util.module_from_spec(spec); "
+            "sys.modules[spec.name] = mod; "
+            "spec.loader.exec_module(mod); "
+            "assert callable(mod.evaluate_gate)"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            iso_proc = subprocess.run(
+                [sys.executable, "-c", loader_code, str(script_path)],
+                cwd=tmp,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(iso_proc.returncode, 0, iso_proc.stderr)
 
 
 if __name__ == "__main__":

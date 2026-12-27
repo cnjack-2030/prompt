@@ -8,7 +8,7 @@
 
 - **先读规范**：遵守本仓库的 [AGENTS.md](AGENTS.md)，不要自行复制到目标项目；目标项目有自己的规范（如 `AGENTS.md`、`CLAUDE.md`）时一并遵守，冲突处以目标项目为准，但授权与安全要求取更严格的一方。
 - **说标题直达**：用户直接说出 [常用短提示.md](常用短提示.md#速查) 中的标题（含常见等价写法，如“3轮清零”“修 Bug”）时，直接按对应短提示执行，省略的字段按下方规则自行补全。
-- **小任务直接选**：未说出标题时，按 [常用短提示.md](常用短提示.md#速查) 的速查列表选最贴切的一条，用一句话告诉用户选了哪条，再按该条的完成标准与停止条件执行。
+- **小任务直接选**：未说出标题时，按 [常用短提示.md](常用短提示.md#速查) 的速查列表选最贴切的一条（标明“仅用户点名触发”的除外），用一句话告诉用户选了哪条，再按该条的完成标准与停止条件执行。
 - **每件事选一次**：一句话包含多件事时，按先后各选一条；追问沿用当前这条；从看、查、定方案转为动手时，再为动手选一条。
 - **自己补全占位符**：从用户的话和项目里取得；只有缺了会影响结果的信息才问，其余写明假设后继续。
 - **拿不准先不改**：两条都说得通、而其中一条不改项目文件时，先选不改的那条。
@@ -48,14 +48,16 @@
 ## 校验工具
 
 - [scripts/doc_lint.py](scripts/doc_lint.py)：纯 Python 3 标准库 Markdown 文档机械校验脚本。
+- [scripts/code_lint.py](scripts/code_lint.py)：纯 Python 3 标准库跨语言代码与测试体量及命名红线校验脚本，支持 4 类文件上限、单测试函数上限、假性拆分与过程标签拦截及局部/增量扫描。
 - [scripts/plan_lint.py](scripts/plan_lint.py)：[代码编写.md](代码编写.md) 台账校验与发车预检脚本，拦截依赖成环、写范围重叠、资源互斥冲突、越过门禁发车与 `full_module` 硬指标缺失。
-- [scripts/module_gate.py](scripts/module_gate.py)：Rust/Axum + 固定文档目录结构（`docs/requirements/`、`docs/design/`）零配置专项交付门禁，直接以文档、`contracts/openapi.json`、`Cargo.toml` 与源码为唯一事实源对账需求/设计双基线、路由、数据表、组合根可达性与反骨架占位。
-- [scripts/test_doc_lint.py](scripts/test_doc_lint.py)、[scripts/test_plan_lint.py](scripts/test_plan_lint.py)、[scripts/test_module_gate.py](scripts/test_module_gate.py)：上述脚本公开 CLI 行为与边界回归测试。
+- [scripts/module_gate.py](scripts/module_gate.py)：Rust/Axum + 固定文档目录结构（`docs/requirements/`、`docs/design/`）零配置专项交付门禁，直接以文档、`contracts/openapi*.json`、`Cargo.toml` 与源码为唯一事实源对账需求/设计双基线、路由、数据表、组合根可达性与反骨架占位。
+- [scripts/test_doc_lint.py](scripts/test_doc_lint.py)、[scripts/test_code_lint.py](scripts/test_code_lint.py)、[scripts/test_plan_lint.py](scripts/test_plan_lint.py)、[scripts/test_module_gate.py](scripts/test_module_gate.py)：上述脚本公开 CLI 行为与边界回归测试。
 
 常用命令：
 
 ```sh
 python3 scripts/doc_lint.py --root .
+python3 scripts/code_lint.py --root <目标仓>
 python3 scripts/plan_lint.py --plan .tmp/task_plan.json --start A1 A2
 python3 scripts/module_gate.py --repo <目标仓> --tier full_module
 python3 -m unittest discover -s scripts -p "test_*.py" -v
