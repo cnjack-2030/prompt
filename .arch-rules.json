@@ -1,0 +1,44 @@
+{
+  "version": 1,
+  "import_rules": [
+    {
+      "id": "script-libs-no-reverse-cli-import",
+      "from": ["scripts/*_lib/**"],
+      "forbid": [
+        "scripts/code_lint",
+        "scripts/contract_lint",
+        "scripts/arch_lint",
+        "scripts/module_gate",
+        "scripts/sync_workspace_rules",
+        "scripts/doc_lint",
+        "scripts/plan_lint",
+        "code_lint",
+        "contract_lint",
+        "arch_lint",
+        "module_gate",
+        "sync_workspace_rules",
+        "doc_lint",
+        "plan_lint"
+      ],
+      "exclude_tests": true,
+      "hint": "scripts/*_lib 子模块禁止反向导入顶层 CLI 脚本，请将共享原语抽离至独立纯库或通过参数注入"
+    },
+    {
+      "id": "script-libs-no-cross-sibling",
+      "from": ["scripts/*_lib/**"],
+      "forbid_cross_sibling": "scripts/*_lib",
+      "exclude_tests": true,
+      "hint": "不同校验脚本的 *_lib 子模块禁止横向互导，避免隐式耦合；确需复用请提炼公共底层模块"
+    }
+  ],
+  "pattern_rules": [
+    {
+      "id": "scripts-ban-dynamic-exec",
+      "paths": ["scripts/**/*.py"],
+      "regex": "\\b(?:eval|exec)\\s*\\(",
+      "exclude_tests": true,
+      "exclude_comments_and_strings": true,
+      "hint": "校验脚本禁止使用 eval/exec 动态执行，请使用显式解析或 ast/json 标准库原语"
+    }
+  ]
+}

@@ -42,6 +42,7 @@ DOC_LINT_RE = re.compile(r"\bdoc_lint\.py\b|\bdoc-lint\b", re.IGNORECASE)
 CODE_LINT_RE = re.compile(
     r"\bcode_lint\.py\b|\brepo_guard\.py\b|\bcode-lint\b", re.IGNORECASE
 )
+ARCH_LINT_RE = re.compile(r"\barch_lint\.py\b|\barch-lint\b", re.IGNORECASE)
 COMPOSE_NAME_RE = re.compile(r"(?:^|[-_.])compose(?:[-_.].*)?\.ya?ml$", re.IGNORECASE)
 APPLE_CONTAINER_RE = re.compile(
     r"\bcontainer\s+(?:run|list|ls|start|stop|network|volume|system|build)\b|apple[-_]container",
@@ -313,8 +314,10 @@ def _inspect_ci_and_scripts(
         for p in workflow_files
     )
     has_docs = (target_root / "docs").is_dir() or (target_root / "README.md").is_file()
+    has_arch_rules = (target_root / ".arch-rules.json").is_file()
     ci_has_doc_lint = bool(DOC_LINT_RE.search(ci_corpus))
     ci_has_code_lint = bool(CODE_LINT_RE.search(ci_corpus))
+    ci_has_arch_lint = bool(ARCH_LINT_RE.search(ci_corpus))
 
     scripts_dir = target_root / "scripts"
     script_files: list[Path] = []
@@ -358,6 +361,17 @@ def _inspect_ci_and_scripts(
                     path=".github/workflows",
                     message="CI 工作流未接入代码/测试体量与命名红线门禁（code_lint.py 或 repo_guard.py）",
                     hint="请在 CI 接入 code_lint.py（存量仓先用 --diff-base 增量阻断），终结超限文件与过程标签回潮",
+                )
+            )
+        if has_arch_rules and not ci_has_arch_lint:
+            findings.append(
+                Finding(
+                    target=target_label,
+                    rule="ci-missing-arch-lint",
+                    severity="P1",
+                    path=".github/workflows",
+                    message="仓库已声明 .arch-rules.json，但 CI 工作流未接入架构边界门禁（arch_lint.py）",
+                    hint="请在 CI 接入 arch_lint.py --require-config，防止架构规则退化为无人执行的死配置",
                 )
             )
 
@@ -416,6 +430,8 @@ def _inspect_ci_and_scripts(
         "workflow_count": len(workflow_files),
         "ci_has_doc_lint": ci_has_doc_lint,
         "ci_has_code_lint": ci_has_code_lint,
+        "has_arch_rules": has_arch_rules,
+        "ci_has_arch_lint": ci_has_arch_lint,
         "script_count": len(script_files),
         "has_verify_gate": has_verify_gate,
         "compose_count": len(compose_files),

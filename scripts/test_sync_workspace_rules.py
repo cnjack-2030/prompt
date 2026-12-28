@@ -303,6 +303,17 @@ class SyncWorkspaceRulesTests(unittest.TestCase):
             self.assertIn("ci-missing-doc-lint", loop_rules)
             self.assertIn("ci-missing-code-lint", loop_rules)
             self.assertIn("missing-macos-container-adapter", loop_rules)
+            self.assertNotIn("ci-missing-arch-lint", loop_rules)
+
+            # 存在 .arch-rules.json 但 CI 未接入 arch_lint.py 时触发 ci-missing-arch-lint
+            (target / ".arch-rules.json").write_text(
+                '{"version": 1}\n', encoding="utf-8"
+            )
+            proc_arch = _run_cli(
+                "--source", str(src), "--target", str(target), "--json"
+            )
+            arch_rules = {f["rule"] for f in json.loads(proc_arch.stdout)["findings"]}
+            self.assertIn("ci-missing-arch-lint", arch_rules)
 
     def test_invalid_arguments_return_exit_code_2(self) -> None:
         with tempfile.TemporaryDirectory() as td:

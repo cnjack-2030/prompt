@@ -9,10 +9,11 @@ description: Run post-round defect hardening when task_plan recurring_defects is
 
 ## 触发与完成标准
 
-- **触发条件**：任一轮执行结束后满足以下任一项即触发：
+- **触发条件**：满足以下任一项即触发：
   - `.tmp/**/task_plan.json` 或 `.tmp/code_audit_ledger.md` 中 `recurring_defects` 新增至少 `1` 条；
   - 本轮任务卡返修率超过 `25%`，或连续 `2` 次以上推送后 CI 失败；
-  - `.tmp/doc_ledger.md` 存在 `hardening_candidates`。
+  - `.tmp/doc_ledger.md` 存在 `hardening_candidates`；
+  - 人工 PR 评审或日常对话中重复出现同类纠偏意见（凡需反复口头提醒的规则即视作下沉信号）。
 - **完成标准（全部达成才算完成）**：
   - 全部历史台账、`fix:` 提交与失败日志已完成聚类，并落盘 `.tmp/hardening_report.md`；
   - 至少落定 `1` 条带合成反例实证的机械门禁或公共原语收口（无真实高频缺陷时显式声明 `No hardening needed`）；
@@ -21,8 +22,8 @@ description: Run post-round defect hardening when task_plan recurring_defects is
 ## 执行步骤
 
 1. **只读取证与漂移巡检**：
-   - 运行 [sync_workspace_rules.py](../../scripts/sync_workspace_rules.py) `--target <当前仓>` 与 [contract_lint.py](../../scripts/contract_lint.py) `--root <当前仓>`，盘点规则漂移、CI 缺口与未消费的高频缺陷。
-   - 汇总 `.tmp/**/task_plan.json` 的 `recurring_defects`、`.tmp/*ci_failed*.log` 与近期 `git log --grep="fix"`，按根因合并为不超过 `5` 个缺陷类。
+   - 运行 [sync_workspace_rules.py](../../scripts/sync_workspace_rules.py) `--target <当前仓>`、[contract_lint.py](../../scripts/contract_lint.py) `--root <当前仓>` 与 [arch_lint.py](../../scripts/arch_lint.py) `--root <当前仓>`，盘点规则漂移、架构边界缺口与未消费的高频缺陷。
+   - 汇总 `.tmp/**/task_plan.json` 的 `recurring_defects`、`.tmp/*ci_failed*.log`、近期 `git log --grep="fix"` 与人工评审/对话重复纠偏记录，按根因合并为不超过 `5` 个缺陷类。
 2. **按四级下沉阶梯定方案**：
    - 严守 [工程硬化.md](../../工程硬化.md) 优先级：`架构与目录边界 > 类型与静态检查 > 行为测试与运行态自证 > 文字规则`。
    - 凡需跨模块反复提醒同一做法的（如 5 个模块重复解包或鉴权），优先收口为唯一公共原语并用静态检查阻断绕过调用。
