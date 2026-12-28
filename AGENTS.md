@@ -168,12 +168,17 @@
 - **可观测性**：启动 Fail-Fast 校验必填与格式，禁止硬编码地址，提供 `/healthz` 与 `/readyz`；结构化日志（Rust 默认 `tracing`，禁 `println!` / `dbg!`）贯穿 `request_id`。
 - **API 与推送**：HTTP 失败返回准确状态码与统一 JSON 错误体（稳定机器错误码、可读消息、`request_id`，禁 200 包装业务错），单向推送优先 SSE，强双向高频再用 WebSocket。
 
-### 语言工具链
+### 工具链与运行时
 
 - **Rust**：默认 `cargo fmt`、`cargo clippy`，按 crate 组织测试；单测放 `src/tests/` 经 `#[cfg(test)] mod tests;` 接入（生产源文件仅含生产代码），集成测试放 `tests/` 经公开接口验证。
 - **TypeScript / Vue**：默认 `oxfmt`、`oxlint`。
 - **Python**：默认 `ruff format`、`ruff check`。
 - **Zig**：默认 `zig fmt --check`、`zig build test`；编写前核实本机 `zig version` 与对应标准库 API，显式传递 `Allocator`（单测用 `std.testing.allocator` 检漏）。
+- **容器**：
+  - Linux 使用 `docker`（及 `docker compose`），macOS 使用 Apple 原生容器 `container`（`apple/container` CLI，使用前核实 `container --version` 与 `container system status`）；
+  - 镜像构建统一采用标准 `Dockerfile` 与 OCI 镜像；
+  - 本地开发与隔离测试脚本按运行平台适配两类运行时，不强依赖 `docker compose` 或 `/var/run/docker.sock`；
+  - 禁止在 macOS 硬编码调用 `docker` 或要求安装 Docker Desktop 等第三方容器方案。
 
 ## 规范维护
 
