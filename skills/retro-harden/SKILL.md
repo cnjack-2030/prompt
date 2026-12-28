@@ -1,29 +1,41 @@
 ---
 name: retro-harden
-description: Run post-round defect hardening when task_plan recurring_defects is non-empty, rework rate exceeds 25%, CI repeatedly fails, or closing a coding/audit round. Turns repeated review findings into deterministic CI checks with negative proofs.
+description: Run lightweight immediate retrospective when the same error/rework occurs >= 2 times or review corrections repeat in a task, or full post-round hardening when recurring_defects is non-empty, rework rate exceeds 25%, or CI repeatedly fails.
 ---
 
 # 高频缺陷复盘与门禁下沉
 
 严格遵循 [AGENTS.md](../../AGENTS.md) 与 [工程硬化.md](../../工程硬化.md) 的四级下沉阶梯和反例实证闭环，把“靠审查反复提醒的软规则”压缩为“让 CI 变红的确定性门禁”。
 
-## 触发与完成标准
+## 两档模式、触发分界与完成标准
 
-- **触发条件**：满足以下任一项即触发：
-  - `.tmp/**/task_plan.json` 或 `.tmp/code_audit_ledger.md` 中 `recurring_defects` 新增至少 `1` 条；
-  - 本轮任务卡返修率超过 `25%`，或连续 `2` 次以上推送后 CI 失败；
-  - `.tmp/doc_ledger.md` 存在 `hardening_candidates`；
-  - 人工 PR 评审或日常对话中重复出现同类纠偏意见（凡需反复口头提醒的规则即视作下沉信号）。
-- **完成标准（全部达成才算完成）**：
-  - 全部历史台账、`fix:` 提交与失败日志已完成聚类，并落盘 `.tmp/hardening_report.md`；
-  - 至少落定 `1` 条带合成反例实证的机械门禁或公共原语收口（无真实高频缺陷时显式声明 `No hardening needed`）；
-  - 新增门禁已接入本地统一验证脚本与 CI 同一入口，且基线全量零误报。
+- **原则底线**：仅沉淀硬资产（架构边界、静态检查、回归测试、`Feature Map` 坑点）或删减冗余规则，禁止产出检讨散文或无门禁自动累积的“经验/记忆文档”。
+- **轻量即时复盘（单次任务内快速止血）**：
+  - **触发分界**：单次任务同类报错或返修 `≥ 2` 次，或当次对话出现重复纠偏（不涉及全仓排查）。
+  - **完成标准**：给出根因归类；在已获写授权范围内直接补齐 `1` 处最小硬资产（如回归测试、`.arch-rules.json` 规则或 `Feature Map` 坑点）并通过对应验证，未获写授权时仅输出最小下沉方案或记入 `.tmp/` 硬化待办。
+- **重型阶段硬化（阶段收口系统下沉）**：
+  - **触发分界**：满足以下任一项即触发：
+    - `.tmp/**/task_plan.json` 或 `.tmp/code_audit_ledger.md` 中 `recurring_defects` 新增至少 `1` 条；
+    - 本轮任务卡返修率超过 `25%`，或连续 `2` 次以上推送后 CI 失败；
+    - `.tmp/doc_ledger.md` 存在 `hardening_candidates`；
+    - 跨多次 PR 评审或跨会话反复出现同类纠偏意见。
+  - **完成标准（重型档全部达成才算完成）**：
+    - 全部历史台账、`fix:` 提交与失败日志已完成聚类，并落盘 `.tmp/hardening_report.md`；
+    - 至少落定 `1` 条带合成反例实证的机械门禁或公共原语收口（无真实高频缺陷时显式声明 `No hardening needed`）；
+    - 新增门禁已接入本地统一验证脚本与 CI 同一入口，且基线全量零误报。
 
 ## 执行步骤
 
+### 轻量即时复盘路径
+
+1. 按四级下沉阶梯（`架构与目录边界 > 类型与静态检查 > 行为测试与运行态自证 > 文字规则`）定位本次重复踩坑的最小可验证落点；
+2. 已获写授权且不触及下方人工介入条件时，落地该最小硬资产并跑通对应验证（门禁类附最小反例验证）；未获写授权时只输出方案或记入 `.tmp/` 硬化待办，免跑全仓重型流程。
+
+### 重型阶段硬化路径
+
 1. **只读取证与漂移巡检**：
    - 运行 [sync_workspace_rules.py](../../scripts/sync_workspace_rules.py) `--target <当前仓>`、[contract_lint.py](../../scripts/contract_lint.py) `--root <当前仓>` 与 [arch_lint.py](../../scripts/arch_lint.py) `--root <当前仓>`，盘点规则漂移、架构边界缺口与未消费的高频缺陷。
-   - 汇总 `.tmp/**/task_plan.json` 的 `recurring_defects`、`.tmp/*ci_failed*.log`、近期 `git log --grep="fix"` 与人工评审/对话重复纠偏记录，按根因合并为不超过 `5` 个缺陷类。
+   - 汇总 `.tmp/**/task_plan.json` 的 `recurring_defects`、`.tmp/*ci_failed*.log`、近期 `git log --grep="fix"` 与跨会话/跨 PR 重复纠偏记录，按根因合并为不超过 `5` 个缺陷类。
 2. **按四级下沉阶梯定方案**：
    - 严守 [工程硬化.md](../../工程硬化.md) 优先级：`架构与目录边界 > 类型与静态检查 > 行为测试与运行态自证 > 文字规则`。
    - 凡需跨模块反复提醒同一做法的（如 5 个模块重复解包或鉴权），优先收口为唯一公共原语并用静态检查阻断绕过调用。
