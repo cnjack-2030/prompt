@@ -394,6 +394,30 @@ class SyncWorkspaceRulesTests(unittest.TestCase):
                 proc_done.returncode, 0, proc_done.stdout + proc_done.stderr
             )
 
+            # 旧归档的 evolve=DONE 绝不得掩盖新 flow_state.json 中未硬化的新缺陷
+            archive_run = target / ".tmp" / "flow_archive" / "run-old"
+            archive_run.mkdir(parents=True)
+            (archive_run / "flow_state.json").write_text(
+                state_path.read_text(encoding="utf-8"), encoding="utf-8"
+            )
+            state_path.write_text(
+                json.dumps(
+                    {
+                        "version": 1,
+                        "recurring_defects": ["新一轮未硬化缺陷"],
+                        "stage_states": {"evolve": {"status": "PENDING"}},
+                    },
+                    ensure_ascii=False,
+                ),
+                encoding="utf-8",
+            )
+            proc_new = _run_cli("--source", str(src), "--target", str(target), "--json")
+            self.assertEqual(proc_new.returncode, 1)
+            self.assertIn(
+                "unhardened-recurring-defects",
+                {f["rule"] for f in json.loads(proc_new.stdout)["findings"]},
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

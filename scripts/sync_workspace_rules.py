@@ -478,6 +478,10 @@ def _inspect_retro_debt(
         walk_tmp(tmp_dir)
 
     unique_defects: set[str] = set()
+    unhardened_flow_defects: set[str] = set()
+    legacy_plan_defects: set[str] = set()
+    any_flow_evolve_done = False
+
     for plan_path in plans:
         try:
             data = json.loads(plan_path.read_text(encoding="utf-8"))
@@ -485,11 +489,17 @@ def _inspect_retro_debt(
             continue
         if not isinstance(data, dict):
             continue
+        is_flow_state = "flow_state" in plan_path.name.lower()
         stage_states = data.get("stage_states")
-        if isinstance(stage_states, dict):
-            evolve_state = stage_states.get("evolve")
-            if isinstance(evolve_state, dict) and evolve_state.get("status") == "DONE":
-                hardening_exists = True
+        evolve_done = (
+            isinstance(stage_states, dict)
+            and isinstance(stage_states.get("evolve"), dict)
+            and stage_states["evolve"].get("status") == "DONE"
+        )
+        if evolve_done:
+            any_flow_evolve_done = True
+
+        file_defects: set[str] = set()
         for container in (data, data.get("plan_state")):
             if not isinstance(container, dict):
                 continue
@@ -497,9 +507,18 @@ def _inspect_retro_debt(
             if isinstance(defects, list):
                 for item in defects:
                     if isinstance(item, str) and item.strip():
-                        unique_defects.add(item.strip())
+                        file_defects.add(item.strip())
+        unique_defects.update(file_defects)
+        if is_flow_state:
+            if not evolve_done:
+                unhardened_flow_defects.update(file_defects)
+        else:
+            legacy_plan_defects.update(file_defects)
 
-    if unique_defects and not hardening_exists:
+    pending_defects = unhardened_flow_defects | (
+        set() if (hardening_exists or any_flow_evolve_done) else legacy_plan_defects
+    )
+    if pending_defects:
         findings.append(
             Finding(
                 target=target_label,
@@ -507,8 +526,8 @@ def _inspect_retro_debt(
                 severity="P1",
                 path=".tmp",
                 message=(
-                    f"历史台账累计 {len(unique_defects)} 条去重 recurring_defects，"
-                    "但未检测到已完成的自进化/硬化记录（flow_state evolve=DONE 或 hardening_report.md）"
+                    f"检测到 {len(pending_defects)} 条未硬化 recurring_defects，"
+                    "对应流水线尚未完成自进化/硬化（flow_state evolve=DONE 或 hardening_report.md）"
                 ),
                 hint="请运行 retro-harden Skill（或 flow/提速与进化.md）将高频缺陷下沉为 CI 机械门禁并实证反例",
             )
@@ -517,7 +536,8 @@ def _inspect_retro_debt(
     return findings, {
         "plan_count": len(plans),
         "recurring_defect_count": len(unique_defects),
-        "hardening_report_exists": hardening_exists,
+        "unhardened_defect_count": len(pending_defects),
+        "hardening_report_exists": hardening_exists or any_flow_evolve_done,
     }
 
 
