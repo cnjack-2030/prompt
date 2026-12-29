@@ -5,20 +5,10 @@
       "id": "script-libs-no-reverse-cli-import",
       "from": ["scripts/*_lib/**"],
       "forbid": [
-        "scripts/code_lint",
-        "scripts/contract_lint",
-        "scripts/arch_lint",
-        "scripts/module_gate",
+        "scripts/*_{lint,gate,ctl}",
+        "*_{lint,gate,ctl}",
         "scripts/sync_workspace_rules",
-        "scripts/doc_lint",
-        "scripts/plan_lint",
-        "code_lint",
-        "contract_lint",
-        "arch_lint",
-        "module_gate",
-        "sync_workspace_rules",
-        "doc_lint",
-        "plan_lint"
+        "sync_workspace_rules"
       ],
       "exclude_tests": true,
       "hint": "scripts/*_lib 子模块禁止反向导入顶层 CLI 脚本，请将共享原语抽离至独立纯库或通过参数注入"

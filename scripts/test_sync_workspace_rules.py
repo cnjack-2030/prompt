@@ -344,6 +344,56 @@ class SyncWorkspaceRulesTests(unittest.TestCase):
             rules = [f["rule"] for f in json.loads(proc_bad_agents.stdout)["findings"]]
             self.assertIn("agents-unreadable", rules)
 
+    def test_recognizes_flow_state_recurring_defects_and_evolve_done(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            src = self._create_source(base)
+            target = base / "flow_repo"
+            target.mkdir()
+            (target / "AGENTS.md").write_text(
+                (src / "AGENTS.md").read_text(encoding="utf-8"), encoding="utf-8"
+            )
+            (target / ".tmp").mkdir()
+            state_path = target / ".tmp" / "flow_state.json"
+            state_path.write_text(
+                json.dumps(
+                    {
+                        "version": 1,
+                        "recurring_defects": ["缺边界校验"],
+                        "stage_states": {"evolve": {"status": "PENDING"}},
+                    },
+                    ensure_ascii=False,
+                ),
+                encoding="utf-8",
+            )
+
+            proc_unhardened = _run_cli(
+                "--source", str(src), "--target", str(target), "--json"
+            )
+            self.assertEqual(proc_unhardened.returncode, 1)
+            self.assertIn(
+                "unhardened-recurring-defects",
+                {f["rule"] for f in json.loads(proc_unhardened.stdout)["findings"]},
+            )
+
+            state_path.write_text(
+                json.dumps(
+                    {
+                        "version": 1,
+                        "recurring_defects": ["缺边界校验"],
+                        "stage_states": {"evolve": {"status": "DONE"}},
+                    },
+                    ensure_ascii=False,
+                ),
+                encoding="utf-8",
+            )
+            proc_done = _run_cli(
+                "--source", str(src), "--target", str(target), "--json"
+            )
+            self.assertEqual(
+                proc_done.returncode, 0, proc_done.stdout + proc_done.stderr
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

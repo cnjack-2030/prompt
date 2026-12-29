@@ -6,7 +6,7 @@
 2. .github/workflows/ CI 机械门禁覆盖检测（doc_lint、code_lint / repo_guard）
 3. 跨平台容器运行时基线检测（含 docker-compose 时核查 macOS Apple container 适配脚本，
    并单点复用 contract_lint.inspect_shell_script 检查 scripts/*.sh 静默吞错与硬编码 docker）
-4. .tmp/ 历史任务高频缺陷（recurring_defects）与工程硬化报告（hardening_report.md）缺口态势
+4. .tmp/ 历史任务高频缺陷（recurring_defects）与工程硬化/自进化缺口态势
 
 退出码：0 全部对齐无缺口；1 检出漂移/缺口或同步被守卫拒绝；2 参数或路径错误。
 """
@@ -463,7 +463,9 @@ def _inspect_retro_debt(
                 walk_tmp(entry)
             elif entry.is_file():
                 low = entry.name.lower()
-                if "task_plan" in low and entry.suffix.lower() == ".json":
+                if (
+                    "task_plan" in low or "flow_state" in low
+                ) and entry.suffix.lower() == ".json":
                     plans.append(entry)
                 elif (
                     "hardening" in low
@@ -483,9 +485,15 @@ def _inspect_retro_debt(
             continue
         if not isinstance(data, dict):
             continue
-        state = data.get("plan_state")
-        if isinstance(state, dict):
-            defects = state.get("recurring_defects")
+        stage_states = data.get("stage_states")
+        if isinstance(stage_states, dict):
+            evolve_state = stage_states.get("evolve")
+            if isinstance(evolve_state, dict) and evolve_state.get("status") == "DONE":
+                hardening_exists = True
+        for container in (data, data.get("plan_state")):
+            if not isinstance(container, dict):
+                continue
+            defects = container.get("recurring_defects")
             if isinstance(defects, list):
                 for item in defects:
                     if isinstance(item, str) and item.strip():
@@ -500,9 +508,9 @@ def _inspect_retro_debt(
                 path=".tmp",
                 message=(
                     f"历史台账累计 {len(unique_defects)} 条去重 recurring_defects，"
-                    "但未检测到任何工程硬化报告（.tmp/hardening_report.md）"
+                    "但未检测到已完成的自进化/硬化记录（flow_state evolve=DONE 或 hardening_report.md）"
                 ),
-                hint="请运行 retro-harden Skill（工程硬化.md retro 模式）将高频缺陷下沉为 CI 机械门禁并实证反例",
+                hint="请运行 retro-harden Skill（或 flow/提速与进化.md）将高频缺陷下沉为 CI 机械门禁并实证反例",
             )
         )
 
