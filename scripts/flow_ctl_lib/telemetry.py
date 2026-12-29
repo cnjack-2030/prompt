@@ -149,6 +149,10 @@ def _extract_tool_record(obj: Any) -> tuple[str | None, float | None, bool]:
         if isinstance(val, str) and val.strip() and len(val) <= 80:
             tool_name = val.strip()
             break
+    if tool_name is None and isinstance(obj.get("function"), dict):
+        fn_name = obj["function"].get("name")
+        if isinstance(fn_name, str) and fn_name.strip() and len(fn_name) <= 80:
+            tool_name = fn_name.strip()
     if tool_name is None:
         return None, None, False
 
@@ -166,6 +170,34 @@ def _extract_tool_record(obj: Any) -> tuple[str | None, float | None, bool]:
         or (isinstance(obj.get("exit_code"), int) and obj["exit_code"] != 0)
     )
     return tool_name, duration, failed
+
+
+def _iter_tool_records(obj: Any) -> list[tuple[str, float | None, bool]]:
+    """兼容顶层记录与嵌套 tool_calls / message.content(tool_use) 块，仅返回脱敏统计元组。"""
+    if not isinstance(obj, dict):
+        return []
+    out: list[tuple[str, float | None, bool]] = []
+    name, duration, failed = _extract_tool_record(obj)
+    if name is not None:
+        out.append((name, duration, failed))
+    for container_key in ("tool_calls", "content"):
+        items = obj.get(container_key)
+        if isinstance(items, list):
+            for entry in items:
+                if (
+                    container_key == "content"
+                    and isinstance(entry, dict)
+                    and entry.get("type")
+                    not in ("tool_use", "tool_call", "tool_result")
+                ):
+                    continue
+                n, d, f = _extract_tool_record(entry)
+                if n is not None:
+                    out.append((n, d, f))
+    msg = obj.get("message")
+    if isinstance(msg, dict):
+        out.extend(_iter_tool_records(msg))
+    return out
 
 
 def _scan_agent_logs(log_dirs: list[Path]) -> dict[str, Any]:
@@ -196,15 +228,13 @@ def _scan_agent_logs(log_dirs: list[Path]) -> dict[str, Any]:
                     record = json.loads(stripped)
                 except json.JSONDecodeError:
                     continue
-                tool_name, duration, failed = _extract_tool_record(record)
-                if tool_name is None:
-                    continue
-                parsed_events += 1
-                call_counts[tool_name] += 1
-                if failed:
-                    fail_counts[tool_name] += 1
-                if duration is not None:
-                    total_ms[tool_name] = total_ms.get(tool_name, 0.0) + duration
+                for tool_name, duration, failed in _iter_tool_records(record):
+                    parsed_events += 1
+                    call_counts[tool_name] += 1
+                    if failed:
+                        fail_counts[tool_name] += 1
+                    if duration is not None:
+                        total_ms[tool_name] = total_ms.get(tool_name, 0.0) + duration
 
     tools_summary = []
     for name, calls in call_counts.most_common(15):

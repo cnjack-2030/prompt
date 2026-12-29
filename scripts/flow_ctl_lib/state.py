@@ -11,6 +11,7 @@ from typing import Any
 
 from . import (
     APPROVAL_CATEGORIES,
+    APPROVAL_DECISIONS,
     ARCH_BOUNDARY_MODES,
     AUTONOMY_LEVELS,
     MODES,
@@ -22,6 +23,7 @@ from . import (
 from .workspace import (
     capture_workspace_snapshot,
     detect_default_branch,
+    diff_workspace_snapshot,
     get_current_branch,
     get_git_head,
     is_tmp_ignored,
@@ -421,6 +423,14 @@ def finish_flow(repo: Path) -> dict[str, Any]:
     if incomplete:
         raise FlowError(f"尚有未完成阶段 {', '.join(incomplete)}，无法置 finished=true")
 
+    diff = diff_workspace_snapshot(
+        repo, state["workspace_snapshot"], state.get("avoid_paths", [])
+    )
+    if diff["avoid_touched"]:
+        raise FlowError(
+            f"检测到 avoid_paths 受损 {diff['avoid_touched']}，拒绝置 finished=true"
+        )
+
     state["finished"] = True
     state["finished_at"] = utc_now()
     state["workspace_snapshot"] = capture_workspace_snapshot(repo)
@@ -466,8 +476,8 @@ def add_approval(
 def resolve_approval(
     repo: Path, *, approval_id: str, status: str, resolution: str
 ) -> dict[str, Any]:
-    if status not in ("APPROVED", "REJECTED"):
-        raise FlowError("裁决状态仅支持 APPROVED 或 REJECTED", exit_code=2)
+    if status not in APPROVAL_DECISIONS:
+        raise FlowError(f"裁决状态仅支持 {APPROVAL_DECISIONS}", exit_code=2)
     state = load_state(repo)
     for item in state["approval_queue"]:
         if item["id"] == approval_id:

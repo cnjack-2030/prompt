@@ -16,10 +16,10 @@ disable-model-invocation: true
    - 指定区间（如仅后半段无人值守）：`code,audit,evolve`。
 2. **确认前置授权清单**：放手级别（`L0`/`L1`/`L2`/`L3`）、专用工作分支名（`L1–L3` 禁主分支）、时长与轮次预算、隔离分支原子提交授权，以及 `L3` 白名单路径与自动回滚命令。
 3. **运行确定性准入体检**：
-   - 执行 `python3 <本仓库>/scripts/flow_ctl.py doctor --repo . --mode <main|branch> --level <L0..L3>`；
+   - 执行 `python3 <本仓库>/scripts/flow_ctl.py doctor --repo . --mode <main|branch> --level <L0..L3>`（原生边界可加 `--arch-boundary native`）；
    - 未通过硬准入时自动降级或拒绝开启无人值守，禁止无证跳级。
 4. **初始化或续跑控制面**：
-   - 首次运行执行 `flow_ctl.py init --repo . --stages <阶段列表> --mode <mode> --level <level>`；
+   - 首次运行执行 `flow_ctl.py init --repo . --stages <阶段列表> --mode <mode> --level <level>`（`L3` 必填 `--l3-path <路径...>`）；
    - 已存在未完结 `.tmp/flow_state.json` 时先执行 `flow_ctl.py verify-workspace` 确认无外部变动再续跑。
 
 ## 端到端串联执行

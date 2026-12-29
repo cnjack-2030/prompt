@@ -91,20 +91,26 @@ def _get_strings(data: Any, key: str, where: str) -> tuple[str, ...]:
 
 
 def _get_paths(data: Any, key: str, where: str) -> tuple[RepoPath, ...]:
-    return tuple(_parse_path(v, f"{where}.{key}") for v in _get_strings(data, key, where))
+    return tuple(
+        _parse_path(v, f"{where}.{key}") for v in _get_strings(data, key, where)
+    )
 
 
 def _parse_path(raw: str, where: str) -> RepoPath:
     """解析为路径片段；空元组表示整个仓库。"""
     if raw.startswith("/") or "\\" in raw or any(ch in raw for ch in "*?"):
-        raise PlanError(f"{where} 的 '{raw}' 须为仓内相对文件或目录，禁止绝对路径与通配符")
+        raise PlanError(
+            f"{where} 的 '{raw}' 须为仓内相对文件或目录，禁止绝对路径与通配符"
+        )
     parts = tuple(p for p in raw.split("/") if p not in ("", "."))
     if ".." in parts:
         raise PlanError(f"{where} 的 '{raw}' 禁止包含 '..'")
     return parts
 
 
-def _parse_exit_metrics(item: dict[str, Any], where: str) -> dict[str, int | bool] | None:
+def _parse_exit_metrics(
+    item: dict[str, Any], where: str
+) -> dict[str, int | bool] | None:
     if item.get("exit_metrics") is None:
         return None
     raw = _get(item, "exit_metrics", dict, where)
@@ -218,7 +224,9 @@ def _check_dependencies(plan: Plan) -> list[str]:
             if dep not in plan.cards:
                 issues.append(f"卡 {card.id} 依赖不存在的卡 {dep}")
             elif dep not in live and card.status in ("TODO", "IN_PROGRESS"):
-                issues.append(f"卡 {card.id} 仍依赖已拆分或放弃的卡 {dep}，须改为依赖其子卡或移除该依赖")
+                issues.append(
+                    f"卡 {card.id} 仍依赖已拆分或放弃的卡 {dep}，须改为依赖其子卡或移除该依赖"
+                )
 
     card_graph = {c.id: {d for d in c.depends_on if d in live} for c in live.values()}
     if cycle := _find_cycle(card_graph):
@@ -250,7 +258,9 @@ def _unmet_dependencies(plan: Plan, card: Card) -> list[str]:
         if dep.status != "DONE":
             issues.append(f"卡 {card.id} 的前置卡 {dep.id} 状态为 {dep.status}")
         # merge_fix 用于完成合拢本身，等待合拢会形成死锁
-        elif card.kind == "normal" and dep.batch != card.batch and dep.batch in unmerged:
+        elif (
+            card.kind == "normal" and dep.batch != card.batch and dep.batch in unmerged
+        ):
             issues.append(f"卡 {card.id} 依赖的核心批 {dep.batch} 尚未合拢")
     return issues
 
@@ -289,7 +299,9 @@ def _check_delivery_tier(card: Card) -> list[str]:
         ]
     issues: list[str] = []
     if metrics.get("forbid_scaffold") is not True:
-        issues.append(f"卡 {card.id} 为 full_module，exit_metrics.forbid_scaffold 必须为 true")
+        issues.append(
+            f"卡 {card.id} 为 full_module，exit_metrics.forbid_scaffold 必须为 true"
+        )
     substantive = 0
     for key, value in sorted(metrics.items()):
         if key == "forbid_scaffold":
@@ -298,12 +310,16 @@ def _check_delivery_tier(card: Card) -> list[str]:
             if value:
                 substantive += 1
             else:
-                issues.append(f"卡 {card.id} 为 full_module，exit_metrics.{key} 不得为 false")
+                issues.append(
+                    f"卡 {card.id} 为 full_module，exit_metrics.{key} 不得为 false"
+                )
         elif isinstance(value, int):
             if value >= 1:
                 substantive += 1
             else:
-                issues.append(f"卡 {card.id} 为 full_module，exit_metrics.{key} 须为正整数")
+                issues.append(
+                    f"卡 {card.id} 为 full_module，exit_metrics.{key} 须为正整数"
+                )
     if substantive == 0:
         issues.append(
             f"卡 {card.id} 为 full_module，exit_metrics 除 forbid_scaffold 外"
@@ -325,7 +341,9 @@ def check_plan(plan: Plan) -> list[str]:
             issues.append(f"卡 {card.id} 的 allowed_paths 为空")
         for path in card.allowed_paths:
             if not any(_covers(scope, path) for scope in card.verify_scope):
-                issues.append(f"卡 {card.id} 的 verify_scope 未覆盖写范围 {_show(path)}")
+                issues.append(
+                    f"卡 {card.id} 的 verify_scope 未覆盖写范围 {_show(path)}"
+                )
         issues.extend(
             f"卡 {card.id} 写 {_show(a)}，触碰他人改动 {_show(b)}"
             for a, b in _overlaps(card.allowed_paths, plan.avoid_paths)
@@ -337,7 +355,9 @@ def check_plan(plan: Plan) -> list[str]:
         issues.append(f"在跑 {len(running)} 张，超过并发上限 {plan.max_concurrency}")
     for idx, card in enumerate(running):
         if card.kind == "merge_fix" and plan.merge_gate != "frozen":
-            issues.append(f"在跑卡 {card.id} 为 merge_fix，但 merge_gate 为 {plan.merge_gate}（须为 frozen）")
+            issues.append(
+                f"在跑卡 {card.id} 为 merge_fix，但 merge_gate 为 {plan.merge_gate}（须为 frozen）"
+            )
         issues.extend(_unmet_dependencies(plan, card))
         for other in running[idx + 1 :]:
             issues.extend(_conflicts(card, other))
@@ -396,7 +416,9 @@ def lint(plan: Plan, start_ids: list[str]) -> list[str]:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="代码编写台账校验与发车预检")
     parser.add_argument(
-        "--plan", default=".tmp/task_plan.json", help="台账路径（默认 .tmp/task_plan.json）"
+        "--plan",
+        default=".tmp/task_plan.json",
+        help="台账路径（默认 .tmp/task_plan.json）",
     )
     parser.add_argument(
         "--start", nargs="+", default=[], metavar="ID", help="按顺序预检待发车的卡"

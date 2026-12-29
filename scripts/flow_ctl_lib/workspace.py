@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
 import shutil
 import subprocess
 from datetime import datetime, timezone
@@ -14,6 +15,7 @@ from . import FlowError
 
 RepoPath = tuple[str, ...]
 INTERNAL_IGNORED_ROOTS = {".git", ".tmp"}
+BACKUP_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 
 
 def parse_repo_path(raw: str, where: str) -> RepoPath:
@@ -209,6 +211,58 @@ def diff_workspace_snapshot(
     }
 
 
+def resolve_tmp_output_path(repo: Path, raw_out: str) -> Path:
+    """确保输出路径严格位于目标仓库 .tmp/ 目录内部，禁止越界覆盖源码或仓外文件。"""
+    if not isinstance(raw_out, str) or not raw_out.strip():
+        raise FlowError("输出路径不能为空", exit_code=2)
+    repo_resolved = repo.resolve()
+    tmp_root = (repo_resolved / ".tmp").resolve()
+    candidate = Path(raw_out)
+    if not candidate.is_absolute():
+        candidate = repo_resolved / candidate
+    resolved = candidate.resolve()
+    if not resolved.is_relative_to(tmp_root) or resolved == tmp_root:
+        raise FlowError(
+            f"输出路径 '{raw_out}' 必须位于目标仓库 .tmp/ 目录内部", exit_code=2
+        )
+    return resolved
+
+
+def update_snapshot_for_paths(
+    repo: Path,
+    saved: dict[str, Any],
+    scope_paths: list[str],
+    *,
+    update_head: bool = False,
+) -> dict[str, Any]:
+    """仅增量刷新 scope_paths 范围内的快照条目，绝不吸纳或洗白范围外的越界变动。"""
+    current = capture_workspace_snapshot(repo)
+    scope_parsed = [parse_repo_path(p, "scope_paths") for p in scope_paths]
+
+    def in_scope(rel: str) -> bool:
+        rel_parts = tuple(p for p in rel.split("/") if p not in ("", "."))
+        return any(path_covers(sp, rel_parts) for sp in scope_parsed)
+
+    new_files = {
+        rel: digest
+        for rel, digest in dict(saved.get("files", {})).items()
+        if not in_scope(rel)
+    }
+    for rel, digest in current["files"].items():
+        if in_scope(rel):
+            new_files[rel] = digest
+
+    return {
+        "head": current["head"] if update_head else saved.get("head", current["head"]),
+        "files": dict(sorted(new_files.items())),
+    }
+
+
+def _ancestor_dirs(rel_path: str) -> list[str]:
+    parts = [p for p in rel_path.split("/") if p not in ("", ".")]
+    return ["/".join(parts[:i]) for i in range(1, len(parts))]
+
+
 def _collect_scope_entries(repo: Path, scope_rel: str) -> tuple[list[str], list[str]]:
     """收集范围内所有现存相对文件路径与目录路径（跳过 .git/.tmp 与越界符号链接）。"""
     target = ensure_within_repo(repo, scope_rel)
@@ -244,8 +298,11 @@ def create_backup(
     active_backups: dict[str, Any],
 ) -> dict[str, Any]:
     """对指定范围建立精确批前快照，阻断与 avoid_paths 及其他活跃快照的重叠。"""
-    if not backup_id.strip() or any(ch in backup_id for ch in "/\\.. "):
-        raise FlowError(f"非法 backup id: '{backup_id}'", exit_code=2)
+    if not BACKUP_ID_RE.match(backup_id) or ".." in backup_id:
+        raise FlowError(
+            f"非法 backup id: '{backup_id}'（仅允许字母数字起头的 1–64 位字母/数字/._-，禁 '..'）",
+            exit_code=2,
+        )
     if backup_id in active_backups:
         raise FlowError(
             f"快照 '{backup_id}' 已处于活跃状态，请先 rollback 或 drop-backup"
@@ -282,6 +339,9 @@ def create_backup(
     preexisting_dirs: set[str] = set()
     normalized_allowed = [format_repo_path(p) for p in allowed_parsed]
     for scope_rel in normalized_allowed:
+        for anc in _ancestor_dirs(scope_rel):
+            if (repo / anc).is_dir():
+                preexisting_dirs.add(anc)
         files, dirs = _collect_scope_entries(repo, scope_rel)
         preexisting_dirs.update(dirs)
         for rel_f in files:
@@ -336,11 +396,17 @@ def restore_backup(
                 target = repo / rel_f
                 target.unlink()
                 removed_new_files.append(rel_f)
+                cur_dirs.update(_ancestor_dirs(rel_f))
 
     restored_files: list[str] = []
     for rel_f, expected_hash in sorted(preexisting_files.items()):
         src = backup_dir / rel_f
         dst = repo / rel_f
+        # 若祖先路径被错误替换为普通文件或符号链接，先清理再建父目录
+        for anc in _ancestor_dirs(rel_f):
+            anc_path = repo / anc
+            if anc_path.is_symlink() or anc_path.is_file():
+                anc_path.unlink()
         dst.parent.mkdir(parents=True, exist_ok=True)
         if dst.is_symlink() or dst.exists():
             if dst.is_dir() and not dst.is_symlink():

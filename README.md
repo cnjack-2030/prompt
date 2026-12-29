@@ -29,13 +29,13 @@
 
 1. **通用基座**：[AGENTS.md](AGENTS.md) — 工程规范、授权边界、决策分流、文档与代码测试标准（跨仓同步唯一事实源）。
 2. **端到端闭环流程**：[flow/README.md](flow/README.md) — 唯一权威全生命周期闭环，共用 [总控协议.md](flow/总控协议.md) 与 [flow_ctl.py](scripts/flow_ctl.py)：
-   - `align`：[架构对齐.md](flow/架构对齐.md) — 存量大型项目增强版层层递进架构摸底与 `.arch-rules.json` 落盘；
+   - `align`：[架构对齐.md](flow/架构对齐.md) — 存量大型项目增强版层层递进架构摸底与架构边界落盘；
    - `design`：[需求与设计.md](flow/需求与设计.md) — 需求澄清、四层 DAG 锁稿与 6 类硬契约 3 轮红蓝全量终验；
    - `preflight`：[门禁与自证.md](flow/门禁与自证.md) — 本地等价 CI、跨平台隔离容器自举、`Feature Map` 与正反冒烟；
    - `code`：[并发编码.md](flow/并发编码.md) — 差距盘点、零重叠 DAG 并发实现、双盲变异验收与 `merge_gate` 合拢；
    - `audit`：[对抗终审.md](flow/对抗终审.md) — A/B/C 横切盲审、显式辩护者防误杀、快照批修与分级回归终审；
    - `evolve`：[提速与进化.md](flow/提速与进化.md) — 遥测提速、10x/30 天证据测试清淤、四级下沉瘦身与历史转 Eval。
-3. **日常快车道**：[常用短提示.md](常用短提示.md) — 日常单点高频任务短提示（含架构层审、提速清淤、学以致用、突破瓶颈等）。
+3. **日常快车道**：[常用短提示.md](常用短提示.md) — 日常单点高频任务短提示（含架构审查、提速清淤、学以致用、突破瓶颈等）。
 4. **可复用 Skill**：[skills/README.md](skills/README.md) — 面向平台发现的 4 个薄壳入口（`autopilot`、`feature-verify`、`retro-harden`、`skill-eval`）。
 
 ## 零依赖确定性工具链

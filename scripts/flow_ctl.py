@@ -23,6 +23,7 @@ from typing import Any
 if __package__:
     from .flow_ctl_lib import (
         APPROVAL_CATEGORIES,
+        APPROVAL_DECISIONS,
         ARCH_BOUNDARY_MODES,
         AUTONOMY_LEVELS,
         MODES,
@@ -47,7 +48,9 @@ if __package__:
         capture_workspace_snapshot,
         create_backup,
         diff_workspace_snapshot,
+        resolve_tmp_output_path,
         restore_backup,
+        update_snapshot_for_paths,
     )
 else:
     _SCRIPT_DIR = str(Path(__file__).resolve().parent)
@@ -55,6 +58,7 @@ else:
         sys.path.insert(0, _SCRIPT_DIR)
     from flow_ctl_lib import (
         APPROVAL_CATEGORIES,
+        APPROVAL_DECISIONS,
         ARCH_BOUNDARY_MODES,
         AUTONOMY_LEVELS,
         MODES,
@@ -79,7 +83,9 @@ else:
         capture_workspace_snapshot,
         create_backup,
         diff_workspace_snapshot,
+        resolve_tmp_output_path,
         restore_backup,
+        update_snapshot_for_paths,
     )
 
 
@@ -201,14 +207,17 @@ def _cmd_rollback(args: argparse.Namespace) -> int:
     backups: dict[str, Any] = state.get("active_backups", {})
     if args.id not in backups:
         raise FlowError(f"未找到活跃快照 '{args.id}'", exit_code=2)
+    entry = backups[args.id]
     result = restore_backup(
         repo,
-        backups[args.id],
+        entry,
         state.get("avoid_paths", []),
         state["workspace_snapshot"],
     )
     del backups[args.id]
-    state["workspace_snapshot"] = capture_workspace_snapshot(repo)
+    state["workspace_snapshot"] = update_snapshot_for_paths(
+        repo, state["workspace_snapshot"], entry["allowed_paths"], update_head=False
+    )
     save_state(repo, state)
     _emit({"ok": True, "id": args.id, **result}, args.json)
     return 0
@@ -220,8 +229,11 @@ def _cmd_drop_backup(args: argparse.Namespace) -> int:
     backups: dict[str, Any] = state.get("active_backups", {})
     if args.id not in backups:
         raise FlowError(f"未找到活跃快照 '{args.id}'", exit_code=2)
+    entry = backups[args.id]
     del backups[args.id]
-    state["workspace_snapshot"] = capture_workspace_snapshot(repo)
+    state["workspace_snapshot"] = update_snapshot_for_paths(
+        repo, state["workspace_snapshot"], entry["allowed_paths"], update_head=True
+    )
     save_state(repo, state)
     _emit({"ok": True, "dropped": args.id}, args.json)
     return 0
@@ -304,9 +316,7 @@ def _cmd_brief(args: argparse.Namespace) -> int:
     state = load_state(repo)
     text = render_brief(state)
     if args.out:
-        out_path = Path(args.out)
-        if not out_path.is_absolute():
-            out_path = repo / out_path
+        out_path = resolve_tmp_output_path(repo, args.out)
         out_path.parent.mkdir(parents=True, exist_ok=True)
         out_path.write_text(text, encoding="utf-8")
     _emit({"brief": text} if args.json else text, args.json)
@@ -355,7 +365,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_init.add_argument("--mode", choices=MODES, default="main")
     p_init.add_argument("--level", choices=AUTONOMY_LEVELS, default="L0")
-    p_init.add_argument("--l3-path", action="append", help="L3 受控自主合入白名单路径")
+    p_init.add_argument(
+        "--l3-path", nargs="+", action="extend", help="L3 受控自主合入白名单路径"
+    )
     p_init.add_argument(
         "--arch-boundary",
         choices=ARCH_BOUNDARY_MODES,
@@ -366,7 +378,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_ver = sub.add_parser("verify-workspace", help="防越界与续跑工作区哈希校验")
     add_common(p_ver)
-    p_ver.add_argument("--allowed", action="append", help="本次允许改动的仓内路径")
+    p_ver.add_argument(
+        "--allowed", nargs="+", action="extend", help="本次允许改动的仓内路径"
+    )
     p_ver.add_argument("--allow-head-move", action="store_true")
     p_ver.add_argument("--allow-active-backups", action="store_true")
     p_ver.set_defaults(func=_cmd_verify_workspace)
@@ -379,7 +393,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_bk = sub.add_parser("backup", help="对指定写范围建立批前快照")
     add_common(p_bk)
     p_bk.add_argument("--id", required=True, help="批次或任务卡唯一标识")
-    p_bk.add_argument("--path", action="append", required=True, help="写范围路径")
+    p_bk.add_argument(
+        "--path", nargs="+", action="extend", required=True, help="写范围路径"
+    )
     p_bk.set_defaults(func=_cmd_backup)
 
     p_rb = sub.add_parser("rollback", help="按批前快照精确回退并清理新建文件")
@@ -428,7 +444,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_qr = q_sub.add_parser("resolve", help="登记用户裁决结果")
     add_common(p_qr)
     p_qr.add_argument("--id", required=True)
-    p_qr.add_argument("--status", choices=("APPROVED", "REJECTED"), required=True)
+    p_qr.add_argument("--status", choices=APPROVAL_DECISIONS, required=True)
     p_qr.add_argument("--resolution", required=True)
     p_qr.set_defaults(func=_cmd_queue)
 
@@ -446,7 +462,10 @@ def build_parser() -> argparse.ArgumentParser:
     add_common(p_tel)
     p_tel.add_argument("--since-days", type=int, default=30)
     p_tel.add_argument(
-        "--agent-log", action="append", help="显式指定本地 Agent 日志目录或 jsonl 文件"
+        "--agent-log",
+        nargs="+",
+        action="extend",
+        help="显式指定本地 Agent 日志目录或 jsonl 文件",
     )
     p_tel.set_defaults(func=_cmd_telemetry)
 

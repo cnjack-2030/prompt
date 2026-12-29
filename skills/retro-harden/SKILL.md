@@ -14,7 +14,7 @@ description: Run lightweight immediate retrospective when the same error/rework 
   - **执行动作**：
     1. 定位本次重复踩坑的最小硬资产落点（优先回归测试、`.arch-rules.json` 规则或 `Feature Map` 坑点）；
     2. 已获写授权且不触及红线时直接落地并跑通对应验证（门禁类附最小反例实测非零退出码并零残留清理）；
-    3. 未获写授权时仅输出最小方案或调用 `flow_ctl.py defect --kind recurring_defect` 登记待办。
+    3. 未获写授权时仅输出最小方案；处于流水线控制面内时调用 `flow_ctl.py defect --kind recurring_defect --item <摘要>` 登记待办。
 - **重型阶段自进化（系统下沉与提速清淤）**：
   - **触发条件**：满足以下任一项即转入重型路径：
     - `flow_ctl.py telemetry` 检出未消费的 `recurring_defects` 或 `hardening_candidates`；
@@ -24,4 +24,4 @@ description: Run lightweight immediate retrospective when the same error/rework 
 
 ## 人工介入条件
 
-触及新增或替换外部依赖、删除既有有效测试或代码、调整已确认业务需求/权限/资金逻辑、大规模架构重排或 Git 发布操作时，立即经 `flow_ctl.py queue add` 停报请示。
+触及新增或替换外部依赖、删除既有有效测试或代码、调整已确认业务需求/权限/资金逻辑、大规模架构重排或 Git 发布操作时，立即停报请示（流水线控制面内经 `flow_ctl.py queue add` 挂起）。

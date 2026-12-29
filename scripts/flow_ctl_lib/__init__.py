@@ -25,7 +25,7 @@ APPROVAL_CATEGORIES = (
     "release",
     "product_tradeoff",
 )
-APPROVAL_STATUSES = ("PENDING", "APPROVED", "REJECTED")
+APPROVAL_DECISIONS = ("APPROVED", "REJECTED")
 
 
 class FlowError(Exception):

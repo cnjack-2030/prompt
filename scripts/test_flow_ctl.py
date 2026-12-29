@@ -554,6 +554,185 @@ class FlowCtlTests(unittest.TestCase):
             self.assertEqual(report["agent_logs"]["tools"][0]["total_ms"], 6000.0)
             self.assertEqual(report["agent_logs"]["tools"][0]["failures"], 1)
 
+    def test_rollback_and_drop_backup_preserve_cross_scope_detection_and_security_guards(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            repo = Path(td) / "demo"
+            _init_repo(repo)
+            (repo / "src" / "c").mkdir(parents=True)
+            (repo / "src" / "c" / "mod.py").write_text("C = 1\n", encoding="utf-8")
+            _git(repo, "add", "src/c/mod.py")
+            _git(repo, "commit", "-m", "chore: add module c")
+            (repo / "other.txt").write_text("colleague-v2\n", encoding="utf-8")
+
+            self.assertEqual(
+                _run_cli("init", "--repo", str(repo), "--stages", "code").returncode, 0
+            )
+
+            # backup_id 允许点号（如 v1.2），拒绝控制字符与 ..
+            ok_dot = _run_cli(
+                "backup",
+                "--repo",
+                str(repo),
+                "--id",
+                "v1.2",
+                "--path",
+                "src/a",
+                "src/b",
+            )
+            self.assertEqual(ok_dot.returncode, 0, ok_dot.stderr)
+            self.assertEqual(
+                _run_cli("drop-backup", "--repo", str(repo), "--id", "v1.2").returncode,
+                0,
+            )
+            self.assertEqual(
+                _run_cli(
+                    "backup", "--repo", str(repo), "--id", "bad\tid", "--path", "src/a"
+                ).returncode,
+                2,
+            )
+            self.assertEqual(
+                _run_cli(
+                    "backup", "--repo", str(repo), "--id", "a..b", "--path", "src/a"
+                ).returncode,
+                2,
+            )
+
+            # 备份尚不存在的新文件路径，新建文件并回滚时须连同新建空父目录一并清理
+            self.assertEqual(
+                _run_cli(
+                    "backup",
+                    "--repo",
+                    str(repo),
+                    "--id",
+                    "new-file",
+                    "--path",
+                    "src/new_dir/sub/item.py",
+                ).returncode,
+                0,
+            )
+            (repo / "src" / "new_dir" / "sub").mkdir(parents=True)
+            (repo / "src" / "new_dir" / "sub" / "item.py").write_text(
+                "NEW = 1\n", encoding="utf-8"
+            )
+            self.assertEqual(
+                _run_cli(
+                    "rollback", "--repo", str(repo), "--id", "new-file"
+                ).returncode,
+                0,
+            )
+            self.assertFalse((repo / "src" / "new_dir").exists())
+
+            # 并发双卡下发生范围外越界写，单卡 rollback 与 drop-backup 绝不得洗白越界修改
+            self.assertEqual(
+                _run_cli(
+                    "backup", "--repo", str(repo), "--id", "card-a", "--path", "src/a"
+                ).returncode,
+                0,
+            )
+            self.assertEqual(
+                _run_cli(
+                    "backup", "--repo", str(repo), "--id", "card-b", "--path", "src/b"
+                ).returncode,
+                0,
+            )
+            (repo / "src" / "a" / "mod.py").write_text("BROKEN = 1\n", encoding="utf-8")
+            (repo / "src" / "c" / "mod.py").write_text(
+                "C = ILLEGAL\n", encoding="utf-8"
+            )
+            self.assertEqual(
+                _run_cli("rollback", "--repo", str(repo), "--id", "card-a").returncode,
+                0,
+            )
+            ver_after_rb = _run_cli(
+                "verify-workspace",
+                "--repo",
+                str(repo),
+                "--allowed",
+                "src/b",
+                "--allow-active-backups",
+                "--json",
+            )
+            self.assertEqual(ver_after_rb.returncode, 1)
+            self.assertEqual(
+                json.loads(ver_after_rb.stdout)["out_of_scope"], ["src/c/mod.py"]
+            )
+
+            self.assertEqual(
+                _run_cli(
+                    "drop-backup", "--repo", str(repo), "--id", "card-b"
+                ).returncode,
+                0,
+            )
+            ver_after_drop = _run_cli(
+                "verify-workspace", "--repo", str(repo), "--allowed", "src/b", "--json"
+            )
+            self.assertEqual(ver_after_drop.returncode, 1)
+            self.assertEqual(
+                json.loads(ver_after_drop.stdout)["out_of_scope"], ["src/c/mod.py"]
+            )
+
+            # brief --out 禁止写到仓库外部或 .tmp/ 以外受控路径
+            evil_out = Path(td) / "escape.md"
+            self.assertEqual(
+                _run_cli(
+                    "brief", "--repo", str(repo), "--out", str(evil_out)
+                ).returncode,
+                2,
+            )
+            self.assertFalse(evil_out.exists())
+            self.assertEqual(
+                _run_cli(
+                    "brief", "--repo", str(repo), "--out", "src/evil.md"
+                ).returncode,
+                2,
+            )
+
+            # avoid_paths 受损时 finish 必须拒绝
+            self.assertEqual(
+                _run_cli(
+                    "stage", "--repo", str(repo), "--name", "code", "--status", "DONE"
+                ).returncode,
+                0,
+            )
+            (repo / "other.txt").write_text("tampered\n", encoding="utf-8")
+            self.assertEqual(_run_cli("finish", "--repo", str(repo)).returncode, 1)
+
+            # 嵌套 message.content(tool_use) 日志提取且不泄露参数
+            nested_log = Path(td) / "nested.jsonl"
+            nested_log.write_text(
+                json.dumps(
+                    {
+                        "message": {
+                            "content": [
+                                {
+                                    "type": "tool_use",
+                                    "name": "batch_search",
+                                    "duration_ms": 250,
+                                    "input": {"token": "NESTED_SECRET_XYZ"},
+                                }
+                            ]
+                        }
+                    }
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            tel = _run_cli(
+                "telemetry",
+                "--repo",
+                str(repo),
+                "--agent-log",
+                str(nested_log),
+                "--json",
+            )
+            self.assertEqual(tel.returncode, 0, tel.stderr)
+            self.assertNotIn("NESTED_SECRET_XYZ", tel.stdout)
+            tools = json.loads(tel.stdout)["agent_logs"]["tools"]
+            self.assertEqual(tools[0]["tool"], "batch_search")
+            self.assertEqual(tools[0]["total_ms"], 250.0)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -75,7 +75,9 @@ class PlanLintTests(unittest.TestCase):
 
     def test_path_overlap_uses_components_not_string_prefix(self) -> None:
         self.assert_passes(plan(card("A", "src/a"), card("B", "src/ab")), "A", "B")
-        self.assert_blocked("重叠", plan(card("A", "./src/"), card("B", "src/b")), "A", "B")
+        self.assert_blocked(
+            "重叠", plan(card("A", "./src/"), card("B", "src/b")), "A", "B"
+        )
         self.assert_blocked("重叠", plan(card("A", "."), card("B", "docs")), "A", "B")
 
     def test_bracketed_route_file_names_are_literal_paths(self) -> None:
@@ -165,7 +167,9 @@ class PlanLintTests(unittest.TestCase):
         self.assert_blocked("状态为 TODO", plan(card("C", "c"), running))
         done = card("C", "c", batch="core", status="DONE")
         same = card("D", "d", batch="core")
-        self.assert_blocked("尚未合拢", plan(done, same, running, core_batches=["core"]))
+        self.assert_blocked(
+            "尚未合拢", plan(done, same, running, core_batches=["core"])
+        )
 
     def test_dependency_on_missing_or_replaced_card(self) -> None:
         self.assert_blocked("不存在", plan(card("A", "a", depends_on=["X"])))
@@ -190,7 +194,9 @@ class PlanLintTests(unittest.TestCase):
         self.assert_passes(frozen_core, "F")
         self.assert_blocked("frozen", plan(fix), "F")
         self.assert_blocked("独跑", plan(fix, busy, merge_gate="frozen"), "F")
-        self.assert_blocked("禁止 normal", plan(card("B", "b"), merge_gate="frozen"), "B")
+        self.assert_blocked(
+            "禁止 normal", plan(card("B", "b"), merge_gate="frozen"), "B"
+        )
         # 冻结期间在跑卡允许返修，静态校验不拦截
         self.assert_passes(plan(busy, merge_gate="frozen"))
         # 非 frozen 门禁下残留 IN_PROGRESS 的 merge_fix 卡必须被静态校验拦截
@@ -255,7 +261,11 @@ class PlanLintTests(unittest.TestCase):
             "FM_CLI",
             "src/cli",
             delivery_tier="full_module",
-            exit_metrics={"forbid_scaffold": True, "subcommands_min": 2, "e2e_verified": True},
+            exit_metrics={
+                "forbid_scaffold": True,
+                "subcommands_min": 2,
+                "e2e_verified": True,
+            },
         )
         self.assert_passes(plan(full_backend, full_cli), "FM_BE", "FM_CLI")
         # 已 DONE 的历史卡不因缺指标阻断新卡发车
@@ -269,7 +279,9 @@ class PlanLintTests(unittest.TestCase):
         )
         self.assert_blocked(
             "缺少 exit_metrics",
-            plan(card("FM_EMPTY", "src/a", delivery_tier="full_module", exit_metrics={})),
+            plan(
+                card("FM_EMPTY", "src/a", delivery_tier="full_module", exit_metrics={})
+            ),
         )
         self.assert_blocked(
             "forbid_scaffold 必须为 true",
@@ -311,7 +323,11 @@ class PlanLintTests(unittest.TestCase):
                     "FM_FALSE",
                     "src/e",
                     delivery_tier="full_module",
-                    exit_metrics={"forbid_scaffold": True, "routes_min": 1, "e2e_verified": False},
+                    exit_metrics={
+                        "forbid_scaffold": True,
+                        "routes_min": 1,
+                        "e2e_verified": False,
+                    },
                 )
             ),
         )

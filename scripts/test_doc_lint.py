@@ -487,7 +487,10 @@ class DocLintTests(unittest.TestCase):
                 "注释后同行": (f"<!-- 注 --> {bad}\n", ["broken-link"]),
                 "行内代码注释符": (f"`<!--` {bad}\n", ["broken-link"]),
                 "围栏内注释符": (f"```\n<!--\n```\n\n{bad}\n", ["broken-link"]),
-                "未闭合注释": ("正文\n\n<!-- 注\n", ["unclosed-comment", "orphan-doc", "orphan-doc"]),
+                "未闭合注释": (
+                    "正文\n\n<!-- 注\n",
+                    ["unclosed-comment", "orphan-doc", "orphan-doc"],
+                ),
                 "引用块围栏": (f"> ```\n> {bad}\n> ```\n", []),
                 "引用结束即闭合": (f"> ```\n> 码\n\n{bad}\n", ["broken-link"]),
                 "列表项围栏": (f"- ```\n  {bad}\n  ```\n", []),

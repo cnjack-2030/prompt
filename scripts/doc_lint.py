@@ -40,9 +40,7 @@ _LINK_DEST = (
     r"(?:\s(?:[^()]|\([^()]*\))*)?\)"
 )
 IMAGE_RE = re.compile(r"!\[(?P<text>[^\[\]]*)\]" + _LINK_DEST)
-LINK_RE = re.compile(
-    r"(?<!!)\[(?P<text>(?:[^\[\]]|\[[^\[\]]*\])*)\]" + _LINK_DEST
-)
+LINK_RE = re.compile(r"(?<!!)\[(?P<text>(?:[^\[\]]|\[[^\[\]]*\])*)\]" + _LINK_DEST)
 LINK_DEF_RE = re.compile(r"^ {0,3}\[(?!\^)([^\[\]]+)\]:\s*(<[^<>]*>|\S+)")
 HTML_TAG_RE = re.compile(r"</?([a-zA-Z][\w-]*)(?:\s[^<>]*)?/?>")
 HTML_ATTR_RE = re.compile(
@@ -175,8 +173,7 @@ def split_table_cells(line: str) -> list[str]:
     end = len(text) - 1 if len(text) > 1 and masked.endswith("|") else len(text)
     cuts = [i for i in range(start, end) if masked[i] == "|"]
     return [
-        text[a:b].strip()
-        for a, b in zip([start, *(c + 1 for c in cuts)], [*cuts, end])
+        text[a:b].strip() for a, b in zip([start, *(c + 1 for c in cuts)], [*cuts, end])
     ]
 
 
@@ -713,9 +710,7 @@ def _resolve_link_target(
     if not decoded_path:
         return file_path
     if decoded_path.startswith("/"):
-        return issue(
-            "absolute-link", f"跨文档/仓内引用请使用相对链接而非 '{target}'"
-        )
+        return issue("absolute-link", f"跨文档/仓内引用请使用相对链接而非 '{target}'")
     if "\0" in decoded_path:  # 链接中的 %00；文件系统接口遇空字节直接抛错
         return issue("broken-link", f"链接目标不存在: '{target}'")
 
