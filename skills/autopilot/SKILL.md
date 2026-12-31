@@ -1,6 +1,6 @@
 ---
 name: autopilot
-description: Run an authorized, bounded end-to-end engineering pipeline (align, design, preflight, code, audit, evolve) governed by flow_ctl.py and the L0-L3 autonomy ladder while preserving hard human approval queues.
+description: Run an authorized, bounded end-to-end engineering pipeline (align, design, preflight, code, audit, evolve) governed by flow_ctl.py and the L0-L3 autonomy ladder while preserving hard human approval queues. Do not use for small single-file edits, ad-hoc Q&A, or unauthorized runs.
 disable-model-invocation: true
 ---
 

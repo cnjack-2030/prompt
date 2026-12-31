@@ -1,6 +1,6 @@
 ---
 name: retro-harden
-description: Run lightweight immediate retrospective when the same error/rework occurs >= 2 times or review corrections repeat in a task, or route to full post-round optimization and hardening when recurring_defects is non-empty, rework rate exceeds 25%, or CI repeatedly fails.
+description: Run lightweight immediate retrospective when the same error/rework occurs >= 2 times or review corrections repeat in a task, or route to full post-round optimization and hardening when recurring_defects is non-empty, rework rate exceeds 25%, or CI repeatedly fails. Do not use for one-off bug fixes or normal feature implementation.
 ---
 
 # 高频缺陷复盘与门禁下沉

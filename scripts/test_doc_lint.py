@@ -592,7 +592,11 @@ class DocLintTests(unittest.TestCase):
             write_file(root, "README.md", "# 根\n")
             write_file(root, "docs/README.md", "# 文档\n")
             write_file(root, "AGENTS.md", "# 规范\n")
-            write_file(root, ".claude/skills/a/SKILL.md", "# 技能\n\n[缺](no.md)\n")
+            write_file(
+                root,
+                ".claude/skills/a/SKILL.md",
+                "---\nname: a\ndescription: Verify agent text scanning in hidden dir.\n---\n\n# 技能\n\n[缺](no.md)\n",
+            )
             write_file(root, ".claude/worktrees/w/x.md", "[缺](no.md)\n")
             _, report = run_lint(["--root", str(root), "--all-md"])
             self.assertEqual(
@@ -622,6 +626,123 @@ class DocLintTests(unittest.TestCase):
                 [(i["rule"], i["path"]) for i in report["issues"]],
                 [("invalid-encoding", "README.md")],
             )
+
+    def test_skill_frontmatter_contract_validates_fields_and_length(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_file(root, "README.md", "# 根\n\n- [技能](skills/README.md)\n")
+            write_file(
+                root,
+                "skills/README.md",
+                "# 技能\n\n- [ok](ok-skill/SKILL.md)\n"
+                "- [nofm](no-fm/SKILL.md)\n"
+                "- [mismatch](dir-a/SKILL.md)\n"
+                "- [long](long-desc/SKILL.md)\n"
+                "- [badbool](bad-bool/SKILL.md)\n",
+            )
+            write_file(
+                root,
+                "skills/ok-skill/SKILL.md",
+                "---\nname: ok-skill\ndescription: >-\n  Verify database schema migrations safely.\n"
+                "metadata:\n  author: local\n---\n\n# Ok\n",
+            )
+            write_file(root, "skills/no-fm/SKILL.md", "# 缺头\n")
+            write_file(
+                root,
+                "skills/dir-a/SKILL.md",
+                "---\nname: Bad_Name\ndescription: Handle cache warmup.\n---\n\n# 错名\n",
+            )
+            write_file(
+                root,
+                "skills/long-desc/SKILL.md",
+                f"---\nname: long-desc\ndescription: {'x' * 1025}\n---\n\n# 超长\n",
+            )
+            write_file(
+                root,
+                "skills/bad-bool/SKILL.md",
+                "---\nname: bad-bool\ndescription: Run billing audit.\n"
+                "disable-model-invocation: yes\n---\n\n# 非法布尔\n",
+            )
+            code, report = run_lint(["--root", str(root), "--all-md"])
+            self.assertEqual(code, 1)
+            got = [(i["rule"], i["path"]) for i in report["issues"]]
+            self.assertIn(("skill-frontmatter", "skills/no-fm/SKILL.md"), got)
+            self.assertIn(("skill-name-format", "skills/dir-a/SKILL.md"), got)
+            self.assertIn(("skill-name-mismatch", "skills/dir-a/SKILL.md"), got)
+            self.assertIn(
+                ("skill-description-too-long", "skills/long-desc/SKILL.md"), got
+            )
+            self.assertIn(("skill-frontmatter", "skills/bad-bool/SKILL.md"), got)
+            self.assertNotIn("skills/ok-skill/SKILL.md", [p for _, p in got])
+
+    def test_skill_trigger_overlap_detects_collision_and_respects_exclusions(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_file(root, "README.md", "# 根\n\n- [技能](skills/README.md)\n")
+            write_file(
+                root,
+                "skills/README.md",
+                "# 技能\n\n- [a](verify-web/SKILL.md)\n- [b](check-web/SKILL.md)\n"
+                "- [c](manual-web/SKILL.md)\n",
+            )
+            write_file(
+                root,
+                "skills/verify-web/SKILL.md",
+                "---\nname: verify-web\n"
+                "description: Verify runtime browser layout, network waterfall, and isolated container flows.\n"
+                "---\n\n# A\n",
+            )
+            write_file(
+                root,
+                "skills/check-web/SKILL.md",
+                "---\nname: check-web\n"
+                "description: Verify runtime browser layout, network waterfall, and isolated container tests.\n"
+                "---\n\n# B\n",
+            )
+            write_file(
+                root,
+                "skills/manual-web/SKILL.md",
+                "---\nname: manual-web\n"
+                "description: Verify runtime browser layout, network waterfall, and isolated container flows.\n"
+                "disable-model-invocation: true\n---\n\n# C\n",
+            )
+            code, report = run_lint(["--root", str(root), "--all-md"])
+            self.assertEqual(code, 1)
+            overlap_paths = [
+                i["path"]
+                for i in report["issues"]
+                if i["rule"] == "skill-trigger-overlap"
+            ]
+            self.assertEqual(overlap_paths, ["skills/verify-web/SKILL.md"])
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_file(root, "README.md", "# 根\n\n- [技能](skills/README.md)\n")
+            write_file(
+                root,
+                "skills/README.md",
+                "# 技能\n\n- [a](runtime-check/SKILL.md)\n- [b](schema-lint/SKILL.md)\n",
+            )
+            write_file(
+                root,
+                "skills/runtime-check/SKILL.md",
+                "---\nname: runtime-check\n"
+                "description: Execute browser integration tests and container smoke checks. "
+                "Do not use for database schema migration linting or SQL query review.\n"
+                "---\n\n# A\n",
+            )
+            write_file(
+                root,
+                "skills/schema-lint/SKILL.md",
+                "---\nname: schema-lint\n"
+                "description: Review database schema migration linting and SQL query plans. "
+                "Do not use for browser integration tests or container smoke checks.\n"
+                "---\n\n# B\n",
+            )
+            code, report = run_lint(["--root", str(root), "--all-md"])
+            self.assertEqual(code, 0, report)
 
 
 if __name__ == "__main__":

@@ -1,6 +1,6 @@
 ---
 name: feature-verify
-description: Build, execute, or maintain a behavioral Feature Map and end-to-end self-verification loop (including macOS Apple container / Linux docker isolated infra bootstrap) so agents verify real runtime behavior instead of guessing or relying on string-match tests.
+description: Build, execute, or maintain a behavioral Feature Map and end-to-end self-verification loop (including macOS Apple container / Linux docker isolated infra bootstrap) so agents verify real runtime behavior instead of guessing or relying on string-match tests. Do not use for pure unit tests, static linting, or doc-only changes.
 ---
 
 # 运行态自验证与 Feature Map 闭环
@@ -20,6 +20,7 @@ description: Build, execute, or maintain a behavioral Feature Map and end-to-end
 2. **隔离设施与按形态留证**：
    - 拉起 `<project>-ci-*` 隔离容器（Linux 用 `docker`，macOS 用 Apple `container` CLI 且先核验 `container system status`），容器异常直接非零退出；
    - 静态页面布局留截图，时序/滚动/流式问题留连续画面或时序日志，后端与队列验数据库/缓存/对象存储真实状态，脱敏存 `.tmp/verify/`；
+   - Web 前端与性能验证优先复用已接入的浏览器工具（如 `chrome-devtools-mcp` / `chrome-devtools` CLI 或 Playwright），抓取真实 Trace、Console/Network 错误及弱网或 CPU 降频复测，无浏览器环境时明示未验；
    - 流式输出与异步任务须轮询可观测终态，禁止用固定 `sleep` 判定完成；
    - 命中已登记 `性能与资源预算` 路径时按同口径单变量实测，超预算及波动冗余即判失败。
 3. **异常、重试与清理**：

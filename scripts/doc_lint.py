@@ -6,6 +6,7 @@
 2. 目录与文件名规范（英文 kebab-case 目录、README.md 索引、无空格正文名）
 3. README.md 导航完整性与孤立文档检测（基于根 README.md 与各子目录 README.md 可达性）
 4. Markdown 结构与可读性检查：编码、未闭合代码块或注释、宽表格、超长散文段、超长列表行与单行嵌套长句
+5. SKILL.md 静态门禁：frontmatter 必填字段与长度上限、技能名与目录一致、同仓自动触发技能触发词高重叠检测
 
 退出码：0 通过；1 检出问题；2 参数错误或未找到任何文档。
 """
@@ -23,6 +24,14 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 from urllib.parse import unquote
+
+if __package__:
+    from .doc_lint_lib import skills as _skill_lint
+else:
+    _SCRIPT_DIR = str(Path(__file__).resolve().parent)
+    if _SCRIPT_DIR not in sys.path:
+        sys.path.insert(0, _SCRIPT_DIR)
+    from doc_lint_lib import skills as _skill_lint
 
 FENCE_OPEN_RE = re.compile(
     r"^(\s*(?:>\s*|(?:[-*+]|\d{1,9}[.)])\s+)*)(`{3,}|~{3,})(.*)$"
@@ -940,6 +949,10 @@ def main(argv: list[str] | None = None) -> int:
         issues.extend(file_issues)
 
     issues.extend(validate_naming_and_indexes(files, root, docs_dir))
+    issues.extend(
+        Issue(i.rule, i.path, i.line, i.message)
+        for i in _skill_lint.validate_skill_files(files, root)
+    )
     issues.extend(
         validate_links_and_reachability(
             files, root, docs_dir, docs_by_rel, raw_links_by_rel

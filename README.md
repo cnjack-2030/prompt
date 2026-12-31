@@ -1,6 +1,6 @@
 # 代理工作提示词库
 
-本仓库提供一套端到端、可机械验证的 AI 工程编排系统：由 **1 份通用基座 + 1 套确定性控制面脚本 + 1 条 6 阶段闭环流程 + 4 个薄壳 Skill + 1 份日常短提示 + 8 套零依赖脚本** 组成。
+本仓库提供一套端到端、可机械验证的 AI 工程编排系统：由 **1 份通用基座 + 1 套确定性控制面脚本 + 1 条 6 阶段闭环流程 + 4 个薄壳 Skill + 2 份日常速查（短提示与外部 Skill）+ 8 套零依赖脚本** 组成。
 
 - **设计北极星**：以提高质量为目标，以完全放手为最终目的。
 - **放手路径**：不靠降低标准或放松审批，而靠确定性状态控制面、事前架构防呆、运行态机械自证、对抗辩护反误杀、遥测提速清淤与缺陷自动下沉持续压缩人工盯梢半径。
@@ -36,7 +36,8 @@
    - `audit`：[对抗终审.md](flow/对抗终审.md) — A/B/C 横切盲审、显式辩护者防误杀、快照批修与分级回归终审；
    - `evolve`：[提速与进化.md](flow/提速与进化.md) — 遥测提速、10x/30 天证据测试清淤、四级下沉瘦身与历史转 Eval。
 3. **日常快车道**：[常用短提示.md](常用短提示.md) — 日常单点高频任务短提示（含架构审查、提速清淤、学以致用、突破瓶颈等）。
-4. **可复用 Skill**：[skills/README.md](skills/README.md) — 面向平台发现的 4 个薄壳入口（`autopilot`、`feature-verify`、`retro-harden`、`skill-eval`）。
+4. **可复用 Skill**：[skills/README.md](skills/README.md) — 面向平台发现的 4 个本仓薄壳入口（`autopilot`、`feature-verify`、`retro-harden`、`skill-eval`，原位引用）。
+5. **精选外部 Skill 速查**：[常用Skill.md](常用Skill.md) — 跨项目按需选装的一手外部 Skill 清单与装配红线。
 
 ## 零依赖确定性工具链
 
@@ -44,7 +45,7 @@
 
 - [scripts/flow_ctl.py](scripts/flow_ctl.py)：端到端编排控制面（启动体检、工作区防越界快照、批前安全备份与零残留回退、单活阶段流转、异步红线审批队列、脱敏晨报与历史遥测聚合）。
 - [scripts/plan_lint.py](scripts/plan_lint.py)：并发编码台账静态校验与 `--start` 发车预检（防成环、写范围重叠、资源互斥冲突与假完工骨架）。
-- [scripts/doc_lint.py](scripts/doc_lint.py)：Markdown 链接、锚点、导航可达性、宽表与高密长行机械校验。
+- [scripts/doc_lint.py](scripts/doc_lint.py)：Markdown 链接、锚点、导航可达性、宽表、高密长行及 `SKILL.md` 契约与触发重叠校验。
 - [scripts/code_lint.py](scripts/code_lint.py)：跨语言代码与测试体量红线、单测试函数上限、假性拆分与过程标签拦截。
 - [scripts/contract_lint.py](scripts/contract_lint.py)：通用契约与跨平台容器运行时红线（Rust 常见契约坑、Shell 静默吞错与硬编码 `docker`）。
 - [scripts/arch_lint.py](scripts/arch_lint.py)：基于 `.arch-rules.json` 的声明式跨语言架构边界门禁（层间禁令、兄弟目录隔离、高危 API 禁用与豁免到期检查）。
